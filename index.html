@@ -1,0 +1,2427 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>GeSS Pro — Gestion des stages et soutenances</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<script>
+tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      fontFamily: { sans: ['Inter', 'system-ui', '-apple-system', 'Segoe UI', 'Roboto', 'sans-serif'] },
+      colors: {
+        brand: {
+          50: '#eef6f3',
+          100: '#d3e9e1',
+          200: '#a8d3c3',
+          500: '#186b52',
+          600: '#125641',
+          700: '#0d4a38',
+          800: '#093629'
+        }
+      }
+    }
+  }
+}
+</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+  @media print {
+    .no-print { display: none !important; }
+    body { background: #ffffff !important; color: #0f172a !important; }
+    .print-sheet { box-shadow: none !important; border: 1.5px solid #0f172a !important; margin: 0 !important; max-width: 100% !important; width: 100% !important; }
+  }
+  body.theme-light {
+    background-color: #f1f5f9;
+    background-image:
+      radial-gradient(at 0% 0%, rgba(13, 148, 136, 0.09) 0px, transparent 52%),
+      radial-gradient(at 100% 0%, rgba(16, 185, 129, 0.08) 0px, transparent 50%),
+      radial-gradient(at 50% 100%, rgba(15, 118, 110, 0.05) 0px, transparent 55%);
+    background-attachment: fixed;
+  }
+  html.dark body {
+    background-color: #090f13;
+    background-image:
+      radial-gradient(at 0% 0%, rgba(20, 184, 166, 0.13) 0px, transparent 52%),
+      radial-gradient(at 100% 10%, rgba(16, 185, 129, 0.08) 0px, transparent 48%),
+      radial-gradient(at 50% 100%, rgba(14, 116, 144, 0.09) 0px, transparent 55%);
+    background-attachment: fixed;
+  }
+  .header-gradient {
+    background: linear-gradient(135deg, #062c22 0%, #0b3d30 55%, #0f4c45 100%);
+    border-bottom: 1px solid rgba(168, 211, 195, 0.22);
+  }
+  .glass-pill {
+    background: rgba(255, 255, 255, 0.1);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+  }
+  .pro-card {
+    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04), 0 8px 24px -6px rgba(15, 23, 42, 0.05);
+  }
+  html.dark .pro-card {
+    box-shadow: 0 4px 24px -4px rgba(0, 0, 0, 0.45);
+  }
+  ::-webkit-scrollbar { width: 6px; height: 6px; }
+  ::-webkit-scrollbar-thumb { background: rgba(100, 116, 139, 0.35); border-radius: 99px; }
+</style>
+</head>
+<body class="theme-light text-slate-800 dark:text-slate-100 min-h-screen flex flex-col antialiased transition-colors duration-200">
+
+<div id="app" class="flex-1 flex flex-col"></div>
+<div id="modal-root" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-950/65 backdrop-blur-sm p-4 overflow-y-auto"></div>
+
+<script>
+/**
+ * GeSS Pro v4 — Système institutionnel de gestion des stages et soutenances
+ * Zéro emoji Unicode : 100% icônes et illustrations SVG vectorielles.
+ * Persistance complète via localStorage ("gess_pro_v4").
+ */
+
+const STORAGE_KEY = "gess_pro_v4";
+const SALLES = ["Salle A", "Salle B", "Salle C"];
+const HEURES = ["08h", "10h", "14h", "16h"];
+const CAP_ENCADREMENT = 3;
+
+/* ==================== BIBLIOTHÈQUE VECTORIELLE SVG ==================== */
+
+const ICONS = {
+  logo: `<svg viewBox="0 0 36 36" class="w-9 h-9 shrink-0" fill="none" aria-hidden="true">
+    <rect width="36" height="36" rx="9" fill="rgba(255,255,255,0.14)"/>
+    <path d="M18 7L28 12.5V23.5L18 29L8 23.5V12.5L18 7Z" stroke="#a8d3c3" stroke-width="2" stroke-linejoin="round"/>
+    <path d="M18 14L23 16.8V22.2L18 25L13 22.2V16.8L18 14Z" fill="#ffffff"/>
+    <circle cx="18" cy="10.5" r="1.5" fill="#ffffff"/>
+  </svg>`,
+  dashboard: `<svg viewBox="0 0 24 24" class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg>`,
+  home: `<svg viewBox="0 0 24 24" class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5L12 3l9 7.5"/><path d="M5 9.5V20h14V9.5"/><path d="M9.5 20v-6h5v6"/></svg>`,
+  users: `<svg viewBox="0 0 24 24" class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>`,
+  userPlus: `<svg viewBox="0 0 24 24" class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><line x1="19" y1="8" x2="19" y2="14"/><line x1="22" y1="11" x2="16" y2="11"/></svg>`,
+  etu: `<svg viewBox="0 0 24 24" class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M22 10L12 5 2 10l10 5 10-5z"/><path d="M6 12.5v5c0 1.5 2.7 3 6 3s6-1.5 6-3v-5"/><path d="M22 10v6"/></svg>`,
+  enc: `<svg viewBox="0 0 24 24" class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="12" rx="2"/><path d="M8 20h8"/><path d="M12 16v4"/><path d="M7 9h5"/><path d="M7 12h10"/></svg>`,
+  adm: `<svg viewBox="0 0 24 24" class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21h18"/><path d="M5 21V7l7-4 7 4v14"/><path d="M9 10h2"/><path d="M13 10h2"/><path d="M9 14h2"/><path d="M13 14h2"/><path d="M10 21v-4h4v4"/></svg>`,
+  chef: `<svg viewBox="0 0 24 24" class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="5"/><path d="M8.5 12.5L7 21l5-2.5L17 21l-1.5-8.5"/></svg>`,
+  briefcase: `<svg viewBox="0 0 24 24" class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 7V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v2"/><path d="M2 12h20"/></svg>`,
+  filePdf: `<svg viewBox="0 0 24 24" class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/></svg>`,
+  calendar: `<svg viewBox="0 0 24 24" class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>`,
+  award: `<svg viewBox="0 0 24 24" class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15l-4.5 2.5.9-5L4.8 9l5-.7L12 3.8l2.2 4.5 5 .7-3.6 3.5.9 5z"/><path d="M8 18v3l4-2 4 2v-3"/></svg>`,
+  pv: `<svg viewBox="0 0 24 24" class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/><rect x="9" y="3" width="6" height="4" rx="1"/><path d="M9 12l2 2 4-4"/></svg>`,
+  exportWeb: `<svg viewBox="0 0 24 24" class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><line x1="3.6" y1="9" x2="20.4" y2="9"/><line x1="3.6" y1="15" x2="20.4" y2="15"/><path d="M12 3a14.5 14.5 0 0 1 0 18"/><path d="M12 3a14.5 14.5 0 0 0 0 18"/></svg>`,
+  download: `<svg viewBox="0 0 24 24" class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>`,
+  upload: `<svg viewBox="0 0 24 24" class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>`,
+  book: `<svg viewBox="0 0 24 24" class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>`,
+  search: `<svg viewBox="0 0 24 24" class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>`,
+  edit: `<svg viewBox="0 0 24 24" class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>`,
+  trash: `<svg viewBox="0 0 24 24" class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>`,
+  check: `<svg viewBox="0 0 24 24" class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>`,
+  close: `<svg viewBox="0 0 24 24" class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>`,
+  alert: `<svg viewBox="0 0 24 24" class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>`,
+  sun: `<svg viewBox="0 0 24 24" class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="M4.93 4.93l1.41 1.41"/><path d="M17.66 17.66l1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="M6.34 17.66l-1.41 1.41"/><path d="M19.07 4.93l-1.41 1.41"/></svg>`,
+  moon: `<svg viewBox="0 0 24 24" class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>`,
+  plus: `<svg viewBox="0 0 24 24" class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>`,
+  refresh: `<svg viewBox="0 0 24 24" class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>`,
+  print: `<svg viewBox="0 0 24 24" class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>`,
+  arrowRight: `<svg viewBox="0 0 24 24" class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></svg>`,
+  chevronDown: `<svg viewBox="0 0 24 24" class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>`,
+  play: `<svg viewBox="0 0 24 24" class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polygon points="5 3 19 12 5 21 5 3"/></svg>`,
+  help: `<svg viewBox="0 0 24 24" class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>`,
+  database: `<svg viewBox="0 0 24 24" class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/></svg>`,
+  emptyState: `<svg viewBox="0 0 120 80" class="w-28 h-20 mx-auto text-slate-300 dark:text-slate-700" fill="none">
+    <rect x="20" y="14" width="80" height="52" rx="8" stroke="currentColor" stroke-width="2" stroke-dasharray="4 4"/>
+    <line x1="36" y1="32" x2="84" y2="32" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+    <line x1="36" y1="44" x2="68" y2="44" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+    <circle cx="84" cy="52" r="10" fill="currentColor" fill-opacity="0.2" stroke="currentColor" stroke-width="2"/>
+  </svg>`
+};
+
+const ROLES = {
+  etu: { label: "Étudiant", badge: "bg-emerald-50 text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800", icon: ICONS.etu },
+  enc: { label: "Encadreur", badge: "bg-teal-50 text-teal-800 dark:bg-teal-950/70 dark:text-teal-300 border-teal-200 dark:border-teal-800", icon: ICONS.enc },
+  adm: { label: "Administration", badge: "bg-slate-100 text-slate-800 dark:bg-slate-800 dark:text-slate-200 border-slate-300 dark:border-slate-700", icon: ICONS.adm },
+  chef: { label: "Chef de département", badge: "bg-amber-50 text-amber-800 dark:bg-amber-950/70 dark:text-amber-300 border-amber-200 dark:border-amber-800", icon: ICONS.chef }
+};
+
+/* ==================== ÉTAT GLOBAL & PERSISTANCE ==================== */
+
+let state = {
+  nextId: 100,
+  users: [],
+  stages: [],
+  sout: []
+};
+
+let ui = {
+  currentUserId: null,
+  activeTab: "main", // main | dashboard | users | export | guide
+  guideSection: "all",
+  guideSearch: "",
+  openFaq: { 0: true },
+  checklist: JSON.parse(localStorage.getItem("gess_checklist_v4") || "{}"),
+  guideBanner: null,
+  search: "",
+  filterStatus: "all",
+  admSearch: "",
+  admFilter: "all",
+  loginRoleFilter: "all",
+  userSearch: "",
+  userRoleFilter: "all",
+  editingUserId: null,
+  lastSaved: new Date().toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" }),
+  toast: null,
+  theme: localStorage.getItem("gess_theme_v4") || "light"
+};
+
+function getInitialSeed() {
+  return {
+    nextId: 50,
+    users: [
+      { id: "e1", nom: "Amina Ngo", role: "etu", meta: "Matricule 22G014 · Génie Logiciel", email: "amina.ngo@univ-academie.edu" },
+      { id: "e2", nom: "Brice Tchoua", role: "etu", meta: "Matricule 22G042 · Réseaux et Télécoms", email: "brice.tchoua@univ-academie.edu" },
+      { id: "e3", nom: "Carine Fouda", role: "etu", meta: "Matricule 22G089 · Systèmes d'Information", email: "carine.fouda@univ-academie.edu" },
+      { id: "e4", nom: "David Kameni", role: "etu", meta: "Matricule 22G105 · Cybersécurité", email: "david.kameni@univ-academie.edu" },
+      { id: "e5", nom: "Estelle Mballa", role: "etu", meta: "Matricule 22G118 · Science des Données", email: "estelle.mballa@univ-academie.edu" },
+      { id: "e6", nom: "Franck Ndjock", role: "etu", meta: "Matricule 22G130 · Génie Logiciel", email: "franck.ndjock@univ-academie.edu" },
+      { id: "t1", nom: "Dr Mbarga", role: "enc", meta: "Maître de Conférences · Génie Logiciel", email: "mbarga@univ-academie.edu" },
+      { id: "t2", nom: "Pr Ngono", role: "enc", meta: "Professeur Titulaire · Réseaux et Sécurité", email: "ngono@univ-academie.edu" },
+      { id: "t3", nom: "Dr Fotso", role: "enc", meta: "Chargé de Cours · Bases de Données", email: "fotso@univ-academie.edu" },
+      { id: "t4", nom: "Dr Kamga", role: "enc", meta: "Chargé de Cours · Architecture Cloud", email: "kamga@univ-academie.edu" },
+      { id: "a1", nom: "Secrétariat Académique", role: "adm", meta: "Service de Scolarité et Planification", email: "scolarite@univ-academie.edu" },
+      { id: "c1", nom: "Pr Ekotto", role: "chef", meta: "Chef du Département Informatique", email: "direction.info@univ-academie.edu" }
+    ],
+    stages: [
+      { id: 1, etu: "e3", ent: "Express Union", suj: "Plateforme sécurisée de suivi des transferts interbancaires", deb: "2026-07-01", fin: "2026-09-30", enc: "t1", st: "valide", ok: "accepte", rap: { nom: "rapport_carine_v2.pdf", v: 2, date: "12/11/2026" } },
+      { id: 2, etu: "e2", ent: "Orange Cameroun", suj: "Supervision proactive d'un coeur de réseau 4G/5G", deb: "2026-07-01", fin: "2026-09-30", enc: "t2", st: "valide", ok: "accepte", rap: { nom: "rapport_brice_v1.pdf", v: 1, date: "18/11/2026" } },
+      { id: 3, etu: "e4", ent: "MTN Cameroon", suj: "Détection d'intrusions réseau par apprentissage supervisé", deb: "2026-07-15", fin: "2026-10-15", enc: "t2", st: "valide", ok: "accepte", rap: { nom: "memoire_kameni_v1.pdf", v: 1, date: "01/12/2026" } },
+      { id: 4, etu: "e5", ent: "Afriland First Bank", suj: "Modélisation prédictive du risque de crédit bancaire", deb: "2026-08-01", fin: "2026-10-31", enc: "t3", st: "valide", ok: "accepte", rap: null },
+      { id: 5, etu: "e6", ent: "Campost Digital", suj: "Refonte du portail de traçabilité logistique en temps réel", deb: "2026-08-10", fin: "2026-11-10", enc: "t1", st: "valide", ok: "attente", rap: null },
+      { id: 6, etu: "e1", ent: "ENEO Cameroun", suj: "Application mobile de télérelève intelligente des compteurs", deb: "2026-09-01", fin: "2026-11-30", enc: "t4", st: "soumis", ok: "attente", rap: null }
+    ],
+    sout: [
+      { id: 1, stage: 1, date: "2026-12-10", h: "08h", salle: "Salle A", jury: ["t1", "t3", "t4"], notes: { t1: 16.5, t3: 15.5, t4: 16.0 } },
+      { id: 2, stage: 2, date: "2026-12-15", h: "10h", salle: "Salle B", jury: ["t2", "t1", "t3"], notes: { t2: 15.0 } }
+    ]
+  };
+}
+
+function loadState() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && Array.isArray(parsed.users) && Array.isArray(parsed.stages)) {
+        state = parsed;
+        return;
+      }
+    }
+  } catch (e) { console.error("Erreur de lecture localStorage", e); }
+  state = getInitialSeed();
+  saveState();
+}
+
+function saveState() {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    ui.lastSaved = new Date().toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+  } catch (e) {
+    notify("Alerte système : espace de stockage local saturé.", true);
+  }
+}
+
+function generateExtraTestData() {
+  const noms = ["Gaston Biya", "Hélène Ndi", "Ibrahim Moussa", "Joëlle Kengne", "Kevin Talla", "Laure Essomba"];
+  const entreprises = ["Canal+ Cameroun", "Société Générale", "Port Autonome de Douala", "SABC Digital", "GIMAC", "Camtel"];
+  const sujets = [
+    "Automatisation du déploiement continu sous Kubernetes",
+    "Système de gestion électronique des courriers administratifs",
+    "Entrepôt décisionnel BI pour la logistique portuaire",
+    "Application Web de gestion centralisée des stocks",
+    "Audit de sécurité et durcissement d'infrastructure Linux",
+    "Portail citoyen dématérialisé haute disponibilité"
+  ];
+  const encs = state.users.filter(u => u.role === "enc");
+  if (encs.length < 3) {
+    notify("Au moins 3 encadreurs sont requis dans l'annuaire pour constituer des jurys.", true);
+    return;
+  }
+
+  for (let i = 0; i < 3; i++) {
+    const idNum = state.nextId++;
+    const etuId = "etu_" + idNum;
+    const nom = noms[(idNum + i) % noms.length] + " (" + (idNum % 99) + ")";
+    state.users.push({
+      id: etuId,
+      nom,
+      role: "etu",
+      meta: `Matricule 24G${100 + (idNum % 899)} · Génie Informatique`,
+      email: `${etuId}@univ-academie.edu`
+    });
+    const enc = encs[(idNum + i) % encs.length];
+    const mode = i % 3;
+    const stageId = state.nextId++;
+    state.stages.push({
+      id: stageId,
+      etu: etuId,
+      ent: entreprises[(idNum + i) % entreprises.length],
+      suj: sujets[(idNum + i) % sujets.length],
+      deb: "2026-07-01",
+      fin: "2026-09-30",
+      enc: enc.id,
+      st: mode === 0 ? "soumis" : "valide",
+      ok: mode === 0 ? "attente" : "accepte",
+      rap: mode >= 1 ? { nom: `rapport_${etuId}_v1.pdf`, v: 1, date: "05/12/2026" } : null
+    });
+
+    if (mode === 2) {
+      const others = encs.filter(e => e.id !== enc.id);
+      const jury = [enc.id, others[0].id, others[1].id];
+      const base = 13 + (idNum % 5);
+      state.sout.push({
+        id: state.nextId++,
+        stage: stageId,
+        date: `2026-12-${20 + (idNum % 8)}`,
+        h: HEURES[idNum % HEURES.length],
+        salle: SALLES[idNum % SALLES.length],
+        jury,
+        notes: { [jury[0]]: base, [jury[1]]: base + 0.5, [jury[2]]: base - 0.5 }
+      });
+    }
+  }
+  saveState();
+  notify("3 nouveaux dossiers de test générés (1 soumis, 1 prêt à planifier, 1 soutenu et noté).");
+}
+
+/* ==================== LOGIQUE MÉTIER ==================== */
+
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const getUser = id => state.users.find(u => u.id === id) || { id, nom: "Utilisateur inconnu", role: "etu", meta: "", email: "" };
+const formatDate = d => d ? d.split("-").reverse().join("/") : "—";
+const getStage = id => state.stages.find(s => s.id === id);
+const getSoutByStage = sid => state.sout.find(x => x.stage === sid);
+const isStageActive = s => s.st === "valide" && s.ok === "accepte";
+
+function getFinalGrade(sout) {
+  if (!sout || !sout.jury.length) return null;
+  const grades = sout.jury.map(j => sout.notes[j]);
+  if (grades.some(n => n === undefined || n === null || isNaN(n))) return null;
+  const avg = grades.reduce((a, b) => a + Number(b), 0) / grades.length;
+  return Math.round(avg * 100) / 100;
+}
+
+function getMention(grade) {
+  if (grade === null) return "En attente";
+  if (grade >= 16) return "Très Bien";
+  if (grade >= 14) return "Bien";
+  if (grade >= 12) return "Assez Bien";
+  if (grade >= 10) return "Passable";
+  return "Ajourné";
+}
+
+function getStageStatusInfo(s) {
+  if (s.st === "refuse") return { code: "refuse", label: "Refusé par l'administration", cls: "bg-rose-50 text-rose-800 border-rose-200 dark:bg-rose-950/60 dark:text-rose-300 dark:border-rose-800" };
+  if (s.ok === "refuse") return { code: "refuse", label: "Refusé par l'encadreur", cls: "bg-rose-50 text-rose-800 border-rose-200 dark:bg-rose-950/60 dark:text-rose-300 dark:border-rose-800" };
+  if (s.st === "soumis") return { code: "soumis", label: "En attente de validation", cls: "bg-amber-50 text-amber-800 border-amber-200 dark:bg-amber-950/60 dark:text-amber-300 dark:border-amber-800" };
+  if (s.ok === "attente") return { code: "attente", label: "En attente de l'encadreur", cls: "bg-orange-50 text-orange-800 border-orange-200 dark:bg-orange-950/60 dark:text-orange-300 dark:border-orange-800" };
+  const x = getSoutByStage(s.id);
+  if (x) {
+    return getFinalGrade(x) !== null
+      ? { code: "note", label: "Soutenance notée", cls: "bg-indigo-50 text-indigo-800 border-indigo-200 dark:bg-indigo-950/60 dark:text-indigo-300 dark:border-indigo-800" }
+      : { code: "planifie", label: "Soutenance planifiée", cls: "bg-sky-50 text-sky-800 border-sky-200 dark:bg-sky-950/60 dark:text-sky-300 dark:border-sky-800" };
+  }
+  return s.rap
+    ? { code: "rapport", label: "Rapport déposé", cls: "bg-teal-50 text-teal-800 border-teal-200 dark:bg-teal-950/60 dark:text-teal-300 dark:border-teal-800" }
+    : { code: "actif", label: "Stage en cours", cls: "bg-emerald-50 text-emerald-800 border-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800" };
+}
+
+function renderStatusBadge(s) {
+  const info = getStageStatusInfo(s);
+  return `<span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold border ${info.cls}">
+    <span class="w-1.5 h-1.5 rounded-full bg-current"></span>${info.label}
+  </span>`;
+}
+
+function checkConflits(date, h, salle, jury, skipSoutId = 0) {
+  const errors = [];
+  state.sout.filter(x => x.id !== skipSoutId && x.date === date && x.h === h).forEach(x => {
+    if (x.salle === salle) errors.push(`${salle} est déjà occupée le ${formatDate(date)} à ${h}`);
+    jury.forEach(j => {
+      if (x.jury.includes(j)) errors.push(`${getUser(j).nom} est déjà programmé dans un autre jury sur ce créneau`);
+    });
+  });
+  return errors;
+}
+
+function notify(text, isError = false) {
+  ui.toast = { text, isError };
+  render();
+  clearTimeout(window._toastTimer);
+  window._toastTimer = setTimeout(() => {
+    ui.toast = null;
+    render();
+  }, 4500);
+}
+
+function applyTheme() {
+  const root = document.documentElement;
+  if (ui.theme === "dark") {
+    root.classList.add("dark");
+    document.body.classList.remove("theme-light");
+  } else {
+    root.classList.remove("dark");
+    document.body.classList.add("theme-light");
+  }
+  localStorage.setItem("gess_theme_v4", ui.theme);
+}
+
+/* ==================== NAVIGATION GUIDÉE & ACTIONS DU MODE D'EMPLOI ==================== */
+
+function ensureUserForRole(role, preferredId = null) {
+  if (preferredId) {
+    const exact = state.users.find(u => u.id === preferredId && u.role === role);
+    if (exact) return exact;
+  }
+  const existing = state.users.find(u => u.role === role);
+  if (existing) return existing;
+
+  const newId = "auto_" + (state.nextId++);
+  const defaults = {
+    etu: { nom: "Étudiant Démonstration", meta: "Matricule 26G001 · Génie Logiciel" },
+    enc: { nom: "Dr Enseignant Démonstration", meta: "Maître de Conférences · Informatique" },
+    adm: { nom: "Secrétariat Académique", meta: "Service de Scolarité et Planification" },
+    chef: { nom: "Direction du Département", meta: "Chef du Département Informatique" }
+  };
+  const created = {
+    id: newId,
+    nom: defaults[role].nom,
+    role,
+    meta: defaults[role].meta,
+    email: `${newId}@univ-academie.edu`
+  };
+  state.users.unshift(created);
+  saveState();
+  return created;
+}
+
+function launchGuidedAction({ role, preferredUserId = null, targetTab = "main", bannerText = null }) {
+  closeModal();
+  const user = ensureUserForRole(role, preferredUserId);
+  ui.currentUserId = user.id;
+  ui.activeTab = targetTab;
+  ui.guideBanner = bannerText;
+  render();
+  window.scrollTo({ top: 0, behavior: "smooth" });
+}
+
+/* ==================== EXPORTATIONS WEB, CSV, JSON & PV ==================== */
+
+function downloadFile(filename, content, mimeType) {
+  const blob = new Blob([content], { type: mimeType });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}
+
+function exportWebStandalone() {
+  const now = new Date().toLocaleString("fr-FR");
+  const grades = state.sout.map(getFinalGrade).filter(g => g !== null);
+  const avg = grades.length ? (grades.reduce((a, b) => a + b, 0) / grades.length).toFixed(2) : "—";
+  const admis = grades.filter(g => g >= 10).length;
+  const taux = grades.length ? Math.round((admis / grades.length) * 100) + "%" : "—";
+
+  const rowsStages = state.stages.map(s => {
+    const st = getStageStatusInfo(s);
+    const sout = getSoutByStage(s.id);
+    const note = sout && getFinalGrade(sout) !== null ? `${getFinalGrade(sout).toFixed(2)} / 20` : "—";
+    return `<tr>
+      <td><strong>${esc(getUser(s.etu).nom)}</strong><br><small>${esc(getUser(s.etu).meta)}</small></td>
+      <td>${esc(s.ent)}</td>
+      <td>${esc(s.suj)}</td>
+      <td>${esc(getUser(s.enc).nom)}</td>
+      <td><span class="badge">${st.label}</span></td>
+      <td><strong>${note}</strong></td>
+    </tr>`;
+  }).join("");
+
+  const rowsSout = [...state.sout].sort((a, b) => (a.date + a.h).localeCompare(b.date + b.h)).map(x => {
+    const s = getStage(x.stage);
+    const f = getFinalGrade(x);
+    return `<tr>
+      <td><strong>${formatDate(x.date)}</strong> à ${x.h}</td>
+      <td>${esc(x.salle)}</td>
+      <td>${esc(getUser(s.etu).nom)}</td>
+      <td>${esc(s.suj)}</td>
+      <td>${x.jury.map(j => esc(getUser(j).nom)).join(", ")}</td>
+      <td><strong>${f !== null ? f.toFixed(2) + " / 20 (" + getMention(f) + ")" : "En attente"}</strong></td>
+    </tr>`;
+  }).join("");
+
+  const html = `<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Portail Institutionnel GeSS Pro — Stages et Soutenances</title>
+<style>
+  body{font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:#f5f7f6;color:#0f172a;margin:0;padding:24px;line-height:1.5}
+  .container{max-width:1060px;margin:0 auto;background:#fff;padding:32px;border-radius:12px;border:1px solid #dbe4e0;box-shadow:0 4px 20px rgba(0,0,0,.04)}
+  header{border-bottom:2px solid #0d4a38;padding-bottom:16px;margin-bottom:24px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px}
+  h1{margin:0;color:#0d4a38;font-size:22px;letter-spacing:-0.01em} h2{color:#186b52;margin-top:32px;font-size:17px;border-bottom:1px solid #e2e8f0;padding-bottom:6px}
+  .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px;margin-bottom:24px}
+  .kpi{background:#eef6f3;padding:14px;border-radius:10px;border:1px solid #d3e9e1}
+  .kpi b{display:block;font-size:22px;color:#0d4a38}
+  table{width:100%;border-collapse:collapse;margin-top:10px;font-size:13.5px}
+  th,td{text-align:left;padding:10px;border-bottom:1px solid #e2e8f0;vertical-align:top}
+  th{background:#f8fafc;color:#475569;font-weight:600;text-transform:uppercase;font-size:11.5px}
+  .badge{background:#eef6f3;color:#0d4a38;border:1px solid #a8d3c3;padding:2px 8px;border-radius:99px;font-size:11.5px;font-weight:600}
+  footer{margin-top:32px;padding-top:16px;border-top:1px solid #e2e8f0;text-align:center;font-size:12px;color:#64748b}
+  @media print{body{background:#fff;padding:0}.container{box-shadow:none;border:0;padding:0}.no-print{display:none}}
+</style>
+</head>
+<body>
+<div class="container">
+  <header>
+    <div><h1>GeSS Pro — État Officiel des Stages et Soutenances</h1><div style="color:#475569;font-size:13.5px">Département d'Informatique · Direction Académique</div></div>
+    <div style="text-align:right;font-size:12.5px;color:#475569">Édité le ${now}<br><button class="no-print" onclick="window.print()" style="margin-top:6px;padding:6px 14px;background:#0d4a38;color:#fff;border:0;border-radius:6px;font-weight:600;cursor:pointer">Imprimer / Enregistrer PDF</button></div>
+  </header>
+  <div class="kpis">
+    <div class="kpi"><b>${state.stages.length}</b>Dossiers enregistrés</div>
+    <div class="kpi"><b>${state.stages.filter(isStageActive).length}</b>Stages actifs</div>
+    <div class="kpi"><b>${state.sout.length}</b>Soutenances planifiées</div>
+    <div class="kpi"><b>${avg} / 20</b>Moyenne générale</div>
+    <div class="kpi"><b>${taux}</b>Taux d'admission</div>
+  </div>
+  <h2>1. Calendrier officiel et résultats des soutenances</h2>
+  <table><thead><tr><th>Date et Heure</th><th>Salle</th><th>Étudiant</th><th>Sujet</th><th>Composition du Jury</th><th>Résultat</th></tr></thead>
+  <tbody>${rowsSout || "<tr><td colspan='6'>Aucune soutenance planifiée.</td></tr>"}</tbody></table>
+  <h2>2. Répertoire général des stages</h2>
+  <table><thead><tr><th>Étudiant</th><th>Entreprise</th><th>Sujet</th><th>Encadreur</th><th>Statut</th><th>Note</th></tr></thead>
+  <tbody>${rowsStages || "<tr><td colspan='6'>Aucun stage enregistré.</td></tr>"}</tbody></table>
+  <footer>Document officiel généré par GeSS Pro — Portail de gestion des stages et soutenances</footer>
+</div>
+</body></html>`;
+
+  downloadFile(`GeSS_Pro_Export_Web_${new Date().toISOString().slice(0, 10)}.html`, html, "text/html;charset=utf-8");
+  notify("Page Web autonome (.html) générée et téléchargée.");
+}
+
+function exportCSV() {
+  const sep = ";";
+  const headers = ["ID", "Étudiant", "Matricule / Spécialité", "Entreprise", "Sujet", "Date Début", "Date Fin", "Encadreur", "Statut", "Rapport PDF", "Date Soutenance", "Heure", "Salle", "Note Finale", "Mention"];
+  const lines = [headers.join(sep)];
+
+  state.stages.forEach(s => {
+    const etu = getUser(s.etu);
+    const enc = getUser(s.enc);
+    const st = getStageStatusInfo(s);
+    const sout = getSoutByStage(s.id);
+    const grade = sout ? getFinalGrade(sout) : null;
+    const noteStr = grade !== null ? String(grade.toFixed(2)).replace(".", ",") : "";
+    const mentionStr = grade !== null ? getMention(grade) : "";
+    const row = [
+      s.id, etu.nom, etu.meta, s.ent, s.suj, formatDate(s.deb), formatDate(s.fin),
+      enc.nom, st.label, s.rap ? s.rap.nom : "Non déposé",
+      sout ? formatDate(sout.date) : "", sout ? sout.h : "", sout ? sout.salle : "", noteStr, mentionStr
+    ].map(v => `"${String(v ?? "").replace(/"/g, '""')}"`);
+    lines.push(row.join(sep));
+  });
+
+  downloadFile(`GeSS_Pro_Donnees_${new Date().toISOString().slice(0, 10)}.csv`, "\uFEFF" + lines.join("\n"), "text/csv;charset=utf-8");
+  notify("Export CSV (compatible Excel) téléchargé.");
+}
+
+function exportJSON() {
+  downloadFile(`GeSS_Pro_Sauvegarde_${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(state, null, 2), "application/json");
+  notify("Sauvegarde complète JSON téléchargée.");
+}
+
+/* ==================== PROCÈS-VERBAL OFFICIEL (MODALE) ==================== */
+
+function openPVModal(soutId) {
+  const x = state.sout.find(a => a.id === soutId);
+  if (!x) return;
+  const s = getStage(x.stage);
+  const etu = getUser(s.etu);
+  const f = getFinalGrade(x);
+  const mention = getMention(f);
+
+  const root = document.getElementById("modal-root");
+  root.classList.remove("hidden");
+  root.classList.add("flex");
+  root.innerHTML = `
+    <div class="print-sheet bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 max-w-2xl w-full rounded-xl shadow-2xl border border-slate-300 dark:border-slate-700 p-6 sm:p-8 relative">
+      <div class="flex justify-between items-start border-b-2 border-brand-700 pb-4 mb-5">
+        <div class="flex items-center gap-3">
+          <div class="w-10 h-10 rounded-lg bg-brand-700 text-white flex items-center justify-center shrink-0">${ICONS.pv}</div>
+          <div>
+            <span class="text-[11px] font-bold uppercase tracking-widest text-brand-600 dark:text-emerald-400">Enseignement Supérieur · Département d'Informatique</span>
+            <h3 class="text-xl font-extrabold tracking-tight mt-0.5">PROCÈS-VERBAL DE SOUTENANCE</h3>
+            <p class="text-xs text-slate-500">Référence officielle : PV-${new Date().getFullYear()}-00${x.id}</p>
+          </div>
+        </div>
+        <button data-act="close-modal" class="no-print inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-semibold">
+          ${ICONS.close} Fermer
+        </button>
+      </div>
+
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 p-4 rounded-xl mb-5 text-sm">
+        <div>
+          <span class="text-[11px] uppercase font-semibold text-slate-500 block">Candidat(e)</span>
+          <strong class="text-base">${esc(etu.nom)}</strong>
+          <span class="block text-xs text-slate-500 mt-0.5">${esc(etu.meta)}</span>
+        </div>
+        <div>
+          <span class="text-[11px] uppercase font-semibold text-slate-500 block">Organisme d'accueil</span>
+          <strong>${esc(s.ent)}</strong>
+          <span class="block text-xs text-slate-500 mt-0.5">Période : du ${formatDate(s.deb)} au ${formatDate(s.fin)}</span>
+        </div>
+        <div class="sm:col-span-2 pt-2 border-t border-slate-200 dark:border-slate-700">
+          <span class="text-[11px] uppercase font-semibold text-slate-500 block">Intitulé du mémoire de fin de stage</span>
+          <strong class="text-sm">${esc(s.suj)}</strong>
+        </div>
+        <div>
+          <span class="text-[11px] uppercase font-semibold text-slate-500 block">Date et créneau</span>
+          <strong>${formatDate(x.date)} à ${x.h}</strong>
+        </div>
+        <div>
+          <span class="text-[11px] uppercase font-semibold text-slate-500 block">Salle de soutenance</span>
+          <strong>${esc(x.salle)}</strong>
+        </div>
+      </div>
+
+      <h4 class="font-bold text-xs uppercase tracking-wider text-slate-500 mb-2">Grille de délibération du Jury</h4>
+      <div class="overflow-x-auto border border-slate-200 dark:border-slate-700 rounded-xl mb-5">
+        <table class="w-full text-sm">
+          <thead class="bg-slate-100 dark:bg-slate-800 text-left text-xs uppercase text-slate-500">
+            <tr><th class="p-3">Membre du Jury</th><th class="p-3">Fonction</th><th class="p-3 text-right">Note / 20</th></tr>
+          </thead>
+          <tbody class="divide-y divide-slate-200 dark:divide-slate-700">
+            ${x.jury.map((j, idx) => `
+              <tr>
+                <td class="p-3 font-semibold">${esc(getUser(j).nom)}</td>
+                <td class="p-3 text-slate-500">${j === s.enc ? "Encadreur académique" : idx === 0 ? "Président du jury" : "Examinateur"}</td>
+                <td class="p-3 text-right font-bold">${x.notes[j] !== undefined ? Number(x.notes[j]).toFixed(2) : "—"}</td>
+              </tr>
+            `).join("")}
+          </tbody>
+        </table>
+      </div>
+
+      <div class="flex flex-wrap items-center justify-between gap-4 bg-brand-50 dark:bg-brand-800/30 border border-brand-200 dark:border-brand-700 p-4 rounded-xl mb-6">
+        <div>
+          <span class="text-xs text-slate-500 dark:text-slate-400 block">Moyenne Générale Attribuée</span>
+          <span class="text-2xl font-extrabold text-brand-700 dark:text-emerald-400">${f !== null ? f.toFixed(2) + " / 20" : "Délibération en cours"}</span>
+        </div>
+        <div class="text-right">
+          <span class="text-xs text-slate-500 dark:text-slate-400 block">Décision du Jury</span>
+          <span class="text-base font-extrabold ${f !== null && f >= 10 ? "text-brand-700 dark:text-emerald-400" : "text-rose-600"}">
+            ${f !== null ? (f >= 10 ? `ADMIS — Mention ${mention}` : "AJOURNÉ") : "En attente des notes"}
+          </span>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-3 gap-4 text-center text-xs text-slate-500 pt-2 pb-4 border-t border-slate-200 dark:border-slate-800">
+        <div class="h-16 flex flex-col justify-between"><span>Signature Président du Jury</span><span class="border-b border-dashed border-slate-300 dark:border-slate-700"></span></div>
+        <div class="h-16 flex flex-col justify-between"><span>Signature Encadreur</span><span class="border-b border-dashed border-slate-300 dark:border-slate-700"></span></div>
+        <div class="h-16 flex flex-col justify-between"><span>Visa Chef de Département</span><span class="border-b border-dashed border-slate-300 dark:border-slate-700"></span></div>
+      </div>
+
+      <div class="flex justify-end gap-3 no-print pt-2">
+        <button onclick="window.print()" class="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-brand-700 hover:bg-brand-600 text-white font-semibold text-xs shadow">
+          ${ICONS.print} Imprimer / Enregistrer en PDF
+        </button>
+      </div>
+    </div>
+  `;
+}
+
+function closeModal() {
+  const root = document.getElementById("modal-root");
+  root.classList.add("hidden");
+  root.classList.remove("flex");
+  root.innerHTML = "";
+}
+
+/* ==================== ÉCRAN D'ACCUEIL & AUTO-INSCRIPTION ==================== */
+
+function renderLoginScreen() {
+  const filteredUsers = ui.loginRoleFilter === "all"
+    ? state.users
+    : state.users.filter(u => u.role === ui.loginRoleFilter);
+
+  return `
+  <header class="header-gradient text-white shadow-md sticky top-0 z-30">
+    <div class="max-w-6xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-3">
+        ${ICONS.logo}
+        <div>
+          <div class="flex items-center gap-2">
+            <h1 class="text-base font-extrabold tracking-tight leading-tight">GeSS Pro</h1>
+            <span class="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full glass-pill text-emerald-100 text-[11px] font-medium">
+              <span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>Sauvegarde locale (${ui.lastSaved})
+            </span>
+          </div>
+          <p class="text-xs text-emerald-100/85">Plateforme Institutionnelle de Gestion des Stages et Soutenances</p>
+        </div>
+      </div>
+      <div class="flex flex-wrap items-center gap-2">
+        <button data-act="open-guide-modal" class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-white text-brand-700 hover:bg-emerald-50 text-xs font-bold shadow-sm transition">
+          ${ICONS.book} Mode d'emploi
+        </button>
+        <button data-act="seed-extra" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg glass-pill hover:bg-white/20 text-white text-xs font-semibold transition">
+          ${ICONS.plus} Données de test
+        </button>
+        <button data-act="reset-demo" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg glass-pill hover:bg-rose-600/90 text-white text-xs font-medium transition">
+          ${ICONS.refresh} Réinitialiser
+        </button>
+        <button data-act="toggle-theme" aria-label="Changer le thème" class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg glass-pill hover:bg-white/20 text-xs font-medium transition">
+          ${ui.theme === "dark" ? ICONS.sun : ICONS.moon}
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="max-w-6xl mx-auto w-full px-4 py-8 flex-1">
+    ${ui.toast ? `<div class="mb-6 p-3.5 rounded-xl border flex items-center gap-2.5 pro-card ${ui.toast.isError ? "bg-rose-50 border-rose-300 text-rose-800 dark:bg-rose-950/70 dark:border-rose-800 dark:text-rose-200" : "bg-emerald-50 border-emerald-300 text-emerald-800 dark:bg-emerald-950/70 dark:border-emerald-800 dark:text-emerald-200"} text-sm font-medium">${ui.toast.isError ? ICONS.alert : ICONS.check}<span>${esc(ui.toast.text)}</span></div>` : ""}
+
+    <!-- Bandeau d'accueil institutionnel -->
+    <div class="mb-7 p-6 rounded-2xl bg-gradient-to-r from-white via-white to-teal-50/70 dark:from-slate-900 dark:via-slate-900 dark:to-teal-950/40 border border-slate-200/90 dark:border-slate-800 flex flex-wrap items-center justify-between gap-4 pro-card">
+      <div class="max-w-2xl">
+        <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-teal-50 dark:bg-teal-950/70 text-teal-800 dark:text-teal-300 border border-teal-200 dark:border-teal-800 text-[11px] font-bold uppercase tracking-wider">Portail Académique · Persistance locale</span>
+        <h2 class="text-xl font-extrabold text-slate-900 dark:text-white mt-2">Accès aux espaces métiers et inscription libre</h2>
+        <p class="text-xs sm:text-sm text-slate-600 dark:text-slate-300 mt-1">Créez votre propre profil utilisateur ci-dessous ou ouvrez un compte existant pour piloter l'ensemble du processus académique.</p>
+      </div>
+      <div class="flex flex-wrap gap-2">
+        <button data-act="open-guide-modal" class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-brand-700 hover:bg-brand-600 text-white font-semibold text-xs shadow-sm transition">
+          ${ICONS.play} Scénario interactif (2 min) ${ICONS.arrowRight}
+        </button>
+        <button data-act="guide-shortcut" data-target="dashboard" class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:border-teal-600 text-slate-700 dark:text-slate-200 font-semibold text-xs transition">
+          ${ICONS.dashboard} Voir le Dashboard
+        </button>
+      </div>
+    </div>
+
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-7 items-start">
+      <!-- Formulaire d'auto-inscription -->
+      <div class="lg:col-span-5 bg-white dark:bg-[#111921] border border-slate-200 dark:border-slate-800 rounded-2xl p-6 pro-card">
+        <div class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-teal-50 dark:bg-teal-950/60 text-teal-800 dark:text-teal-300 border border-teal-200 dark:border-teal-800 text-xs font-bold mb-3">
+          ${ICONS.userPlus} Nouvel enregistrement
+        </div>
+        <h3 class="text-lg font-extrabold mb-1">Inscrire un utilisateur</h3>
+        <p class="text-xs text-slate-500 dark:text-slate-400 mb-5">Ajoutez votre propre profil ou inscrivez un étudiant, un enseignant ou un gestionnaire dans l'annuaire local.</p>
+
+        <form data-form="self-register" class="space-y-3.5">
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">Nom complet *</label>
+            <input type="text" name="nom" required placeholder="Ex: Jean-Paul Kouam" class="w-full px-3.5 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500">
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">Rôle dans l'établissement *</label>
+            <select name="role" required class="w-full px-3.5 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500">
+              <option value="etu">Étudiant (Demande de stage et dépôt de rapport)</option>
+              <option value="enc">Encadreur (Validation encadrement et jury)</option>
+              <option value="adm">Administration (Validation dossiers et planification)</option>
+              <option value="chef">Chef de département (Tableau de bord global)</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">Matricule / Grade / Service</label>
+            <input type="text" name="meta" placeholder="Ex: Matricule 24G012 · Génie Logiciel" class="w-full px-3.5 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500">
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">Adresse email académique</label>
+            <input type="email" name="email" placeholder="Ex: jp.kouam@univ-academie.edu" class="w-full px-3.5 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500">
+          </div>
+          <label class="flex items-center gap-2 text-xs font-medium text-slate-600 dark:text-slate-300 pt-1 cursor-pointer">
+            <input type="checkbox" name="autoLogin" checked class="rounded border-slate-300 text-brand-600 focus:ring-brand-500">
+            Créer et ouvrir la session immédiatement
+          </label>
+          <button type="submit" class="w-full py-2.5 px-4 rounded-lg bg-brand-700 hover:bg-brand-600 text-white font-semibold text-sm shadow-sm transition inline-flex items-center justify-center gap-2">
+            ${ICONS.check} Enregistrer et accéder
+          </button>
+        </form>
+      </div>
+
+      <!-- Connexion rapide par profil -->
+      <div class="lg:col-span-7 bg-white dark:bg-[#111921] border border-slate-200 dark:border-slate-800 rounded-2xl p-6 pro-card">
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
+          <div>
+            <h3 class="text-lg font-extrabold">Connexion directe (${state.users.length} profils enregistrés)</h3>
+            <p class="text-xs text-slate-500 dark:text-slate-400">Sélectionnez un compte pour ouvrir son environnement de travail.</p>
+          </div>
+        </div>
+
+        <div class="flex flex-wrap gap-1.5 mb-5">
+          <button data-act="filter-login-role" data-role="all" class="px-3 py-1.5 rounded-lg text-xs font-semibold border transition ${ui.loginRoleFilter === "all" ? "bg-brand-700 text-white border-brand-700" : "bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-brand-500"}">
+            Tous (${state.users.length})
+          </button>
+          ${Object.entries(ROLES).map(([k, r]) => {
+            const count = state.users.filter(u => u.role === k).length;
+            return `<button data-act="filter-login-role" data-role="${k}" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border transition ${ui.loginRoleFilter === k ? "bg-brand-700 text-white border-brand-700" : "bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-brand-500"}">
+              ${r.icon} ${r.label} (${count})
+            </button>`;
+          }).join("")}
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 max-h-[460px] overflow-y-auto pr-1">
+          ${filteredUsers.map(u => {
+            const r = ROLES[u.role] || ROLES.etu;
+            const stageCount = u.role === "etu"
+              ? state.stages.filter(s => s.etu === u.id).length
+              : u.role === "enc"
+                ? state.stages.filter(s => s.enc === u.id && s.st !== "refuse" && s.ok !== "refuse").length
+                : null;
+            return `
+            <button data-act="login" data-id="${u.id}" class="group text-left p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 hover:border-brand-600 dark:hover:border-emerald-500 bg-slate-50/40 dark:bg-slate-800/40 hover:bg-brand-50/30 transition flex items-start justify-between gap-2">
+              <div class="min-w-0">
+                <div class="font-bold text-sm truncate group-hover:text-brand-700 dark:group-hover:text-emerald-400">${esc(u.nom)}</div>
+                <div class="text-xs text-slate-500 dark:text-slate-400 truncate mt-0.5">${esc(u.meta || r.label)}</div>
+                <div class="flex flex-wrap items-center gap-1.5 mt-2">
+                  <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold border ${r.badge}">${r.icon} ${r.label}</span>
+                  ${stageCount !== null ? `<span class="text-[11px] text-slate-400 font-medium">${u.role === "etu" ? stageCount + " dossier(s)" : stageCount + "/" + CAP_ENCADREMENT + " encadrés"}</span>` : ""}
+                </div>
+              </div>
+              <span class="text-slate-400 group-hover:text-brand-600 mt-1 transition">${ICONS.arrowRight}</span>
+            </button>`;
+          }).join("")}
+        </div>
+      </div>
+    </div>
+  </main>`;
+}
+
+/* ==================== MODE D'EMPLOI INTERACTIF (100% ACTIF & SVG) ==================== */
+
+function renderUserGuideContent() {
+  const q = ui.guideSearch.toLowerCase().trim();
+  const match = text => !q || text.toLowerCase().includes(q);
+
+  // Métriques en temps réel pour le simulateur de scénario
+  const submittedStages = state.stages.filter(s => s.st === "soumis");
+  const waitingEncStages = state.stages.filter(s => s.st === "valide" && s.ok === "attente");
+  const activeNoReportStages = state.stages.filter(s => isStageActive(s) && !s.rap);
+  const readyForSoutStages = state.stages.filter(s => isStageActive(s) && s.rap && !getSoutByStage(s.id));
+  const pendingGradeSouts = state.sout.filter(x => getFinalGrade(x) === null);
+  const completedSouts = state.sout.filter(x => getFinalGrade(x) !== null);
+
+  const firstSubmitted = submittedStages[0];
+  const firstWaitingEnc = waitingEncStages[0];
+  const firstActiveNoRep = activeNoReportStages[0];
+  const firstReadySout = readyForSoutStages[0];
+  const firstPendingGrade = pendingGradeSouts[0];
+  const nextJuryMemberId = firstPendingGrade
+    ? firstPendingGrade.jury.find(j => firstPendingGrade.notes[j] === undefined) || firstPendingGrade.jury[0]
+    : null;
+  const firstCompletedSout = completedSouts[0];
+
+  const scenarioSteps = [
+    {
+      num: "01",
+      title: "Soumission d'une demande de stage",
+      actor: "Espace Étudiant",
+      icon: ICONS.etu,
+      liveBadge: `${state.stages.length} dossier(s) au total`,
+      desc: "L'étudiant saisit l'entreprise, le sujet, la période et choisit un encadreur disponible (quota max 3).",
+      actionAttr: `data-act="guide-scenario" data-step="1"`,
+      btnLabel: "Ouvrir l'espace Étudiant"
+    },
+    {
+      num: "02",
+      title: "Validation administrative du dossier",
+      actor: "Espace Administration",
+      icon: ICONS.adm,
+      liveBadge: `${submittedStages.length} en attente de validation`,
+      desc: firstSubmitted
+        ? `Dossier prêt à valider : ${getUser(firstSubmitted.etu).nom} (${firstSubmitted.ent}).`
+        : "Contrôlez et validez les demandes soumises par les étudiants.",
+      actionAttr: `data-act="guide-scenario" data-step="2"`,
+      btnLabel: firstSubmitted ? `Valider le dossier de ${getUser(firstSubmitted.etu).nom}` : "Ouvrir l'Administration"
+    },
+    {
+      num: "03",
+      title: "Acceptation par l'encadreur académique",
+      actor: "Espace Encadreur",
+      icon: ICONS.enc,
+      liveBadge: `${waitingEncStages.length} demande(s) d'encadrement`,
+      desc: firstWaitingEnc
+        ? `Demande en attente pour ${getUser(firstWaitingEnc.enc).nom} (étudiant : ${getUser(firstWaitingEnc.etu).nom}).`
+        : "L'enseignant accepte la sollicitation d'encadrement validée par le secrétariat.",
+      actionAttr: `data-act="guide-scenario" data-step="3"`,
+      btnLabel: firstWaitingEnc ? `Basculer sur ${getUser(firstWaitingEnc.enc).nom}` : "Ouvrir l'espace Encadreur"
+    },
+    {
+      num: "04",
+      title: "Dépôt du rapport de stage (PDF)",
+      actor: "Espace Étudiant",
+      icon: ICONS.filePdf,
+      liveBadge: `${activeNoReportStages.length} stage(s) sans rapport`,
+      desc: firstActiveNoRep
+        ? `${getUser(firstActiveNoRep.etu).nom} a un stage actif et peut déposer son rapport PDF.`
+        : "L'étudiant téléverse son mémoire PDF (10 Mo max) avec gestion des versions.",
+      actionAttr: `data-act="guide-scenario" data-step="4"`,
+      btnLabel: firstActiveNoRep ? `Déposer le rapport de ${getUser(firstActiveNoRep.etu).nom}` : "Ouvrir l'espace Étudiant"
+    },
+    {
+      num: "05",
+      title: "Planification de soutenance sans conflit",
+      actor: "Espace Administration",
+      icon: ICONS.calendar,
+      liveBadge: `${readyForSoutStages.length} dossier(s) prêt(s) à planifier`,
+      desc: firstReadySout
+        ? `${getUser(firstReadySout.etu).nom} a déposé son rapport et attend sa date de soutenance.`
+        : "Affectez une date, une heure, une salle et un jury de 3 enseignants sans chevauchement.",
+      actionAttr: `data-act="guide-scenario" data-step="5"`,
+      btnLabel: firstReadySout ? `Planifier ${getUser(firstReadySout.etu).nom}` : "Planifier en Administration"
+    },
+    {
+      num: "06",
+      title: "Délibération du jury et Procès-Verbal",
+      actor: "Jury & Procès-Verbal",
+      icon: ICONS.pv,
+      liveBadge: `${pendingGradeSouts.length} en cours · ${completedSouts.length} PV prêt(s)`,
+      desc: firstPendingGrade && nextJuryMemberId
+        ? `Notation en cours pour ${getUser(getStage(firstPendingGrade.stage).etu).nom} (prochain évaluateur : ${getUser(nextJuryMemberId).nom}).`
+        : "Saisissez les notes sur 20 et éditez le Procès-Verbal officiel imprimable.",
+      actionAttr: firstPendingGrade && nextJuryMemberId
+        ? `data-act="guide-scenario" data-step="6"`
+        : firstCompletedSout
+          ? `data-act="open-pv" data-id="${firstCompletedSout.id}"`
+          : `data-act="guide-scenario" data-step="6"`,
+      btnLabel: firstPendingGrade && nextJuryMemberId
+        ? `Noter avec ${getUser(nextJuryMemberId).nom}`
+        : firstCompletedSout
+          ? "Ouvrir un Procès-Verbal"
+          : "Ouvrir l'espace Encadreur"
+    }
+  ];
+
+  const roleCards = [
+    {
+      roleKey: "etu",
+      title: "Espace Étudiant",
+      desc: "Soumettre une convention de stage, suivre l'avancement en 6 étapes, déposer un rapport PDF et consulter son PV.",
+      btnText: "Tester en tant qu'Étudiant"
+    },
+    {
+      roleKey: "enc",
+      title: "Espace Encadreur",
+      desc: "Accepter les demandes d'encadrement (plafond de 3), suivre les mémoires et saisir les notes de jury.",
+      btnText: "Tester en tant qu'Encadreur"
+    },
+    {
+      roleKey: "adm",
+      title: "Espace Administration",
+      desc: "Valider les dossiers soumis, planifier les soutenances avec détection des conflits et éditer les PV.",
+      btnText: "Tester en Administration"
+    },
+    {
+      roleKey: "chef",
+      title: "Chef de Département",
+      desc: "Piloter les 6 KPI institutionnels, contrôler la charge d'encadrement et exporter les bilans officiels.",
+      btnText: "Ouvrir la vue Direction"
+    }
+  ];
+
+  const faqItems = [
+    {
+      q: "Où sont sauvegardées mes inscriptions et mes modifications ?",
+      a: "Toutes les données sont enregistrées automatiquement en temps réel dans le stockage local de votre navigateur (localStorage sous la clé gess_pro_v4). Vous pouvez également télécharger une sauvegarde JSON complète à tout moment."
+    },
+    {
+      q: "Comment fonctionne la détection automatique des conflits de soutenance ?",
+      a: "Lors de la planification par l'administration, le moteur vérifie à la date et à l'heure choisies que la salle est libre et qu'aucun des trois membres du jury (l'encadreur plus deux examinateurs distincts) n'est déjà programmé ailleurs."
+    },
+    {
+      q: "Pourquoi certains encadreurs sont-ils grisés lors d'une demande de stage ?",
+      a: "Chaque enseignant dispose d'un quota maximal de 3 étudiants encadrés simultanément. Dès que ce plafond est atteint, l'option est automatiquement verrouillée pour garantir une répartition équitable."
+    },
+    {
+      q: "Comment générer et imprimer un Procès-Verbal (PV) officiel ?",
+      a: "Dès que les trois membres du jury ont enregistré leur note sur 20, la moyenne générale et la mention sont calculées automatiquement. Un bouton PV apparaît dans le calendrier des soutenances, le dashboard et l'espace étudiant."
+    },
+    {
+      q: "Quelle est la différence entre l'Export Web (.html) et l'Export CSV ?",
+      a: "L'Export Web génère une page HTML autonome mise en page et prête à être publiée ou imprimée en PDF. L'Export CSV produit un fichier tableur compatible Excel contenant l'ensemble des colonnes académiques."
+    }
+  ];
+
+  const checklistItems = [
+    { id: "c1", label: "Inscrire mon propre profil ou sélectionner un acteur depuis l'accueil" },
+    { id: "c2", label: "Valider un dossier en attente depuis l'espace Administration" },
+    { id: "c3", label: "Accepter un encadrement et saisir une note de jury en tant qu'Encadreur" },
+    { id: "c4", label: "Planifier une soutenance et vérifier la détection de conflits" },
+    { id: "c5", label: "Consulter le Dashboard analytique et télécharger l'Export Web (.html)" }
+  ];
+
+  const showQuick = (ui.guideSection === "all" || ui.guideSection === "start") && match("démarrage rapide raccourcis dashboard annuaire export test réinitialiser");
+  const showRoles = (ui.guideSection === "all" || ui.guideSection === "roles") && match("rôles étudiant encadreur administration chef département tester");
+  const showScenario = (ui.guideSection === "all" || ui.guideSection === "scenario") && match("scénario cycle étapes soumission validation acceptation rapport planification jury pv");
+  const showFaq = (ui.guideSection === "all" || ui.guideSection === "faq") && match("faq questions localstorage conflits quota pv export web csv");
+
+  const sectionsCount = [showQuick, showRoles, showScenario, showFaq].filter(Boolean).length;
+  const completedChecks = checklistItems.filter(it => !!ui.checklist[it.id]).length;
+
+  return `
+  <div class="space-y-6">
+    <!-- En-tête du Mode d'emploi avec recherche et filtres actifs -->
+    <div class="bg-white dark:bg-[#111921] border border-slate-200 dark:border-slate-800 rounded-2xl p-6 pro-card">
+      <div class="flex flex-wrap items-center justify-between gap-4 mb-4">
+        <div>
+          <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-teal-50 dark:bg-teal-950/70 text-teal-800 dark:text-teal-300 border border-teal-200 dark:border-teal-800 text-xs font-bold">
+            ${ICONS.book} Centre d'aide interactif
+          </span>
+          <h2 class="text-xl font-extrabold mt-2">Mode d'emploi et simulateur de parcours</h2>
+          <p class="text-xs sm:text-sm text-slate-500 dark:text-slate-400">Tous les boutons de ce guide sont interactifs : lancez directement chaque étape du cycle ou accédez aux outils d'administration.</p>
+        </div>
+        <div class="flex items-center gap-2 w-full sm:w-auto">
+          <div class="relative flex-1 sm:w-72">
+            <span class="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400">${ICONS.search}</span>
+            <input type="search" id="guide-search" value="${esc(ui.guideSearch)}" placeholder="Rechercher une procédure..." class="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs focus:outline-none focus:ring-2 focus:ring-brand-500">
+          </div>
+          ${ui.guideSearch ? `<button data-act="clear-guide-search" class="px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-semibold">Effacer</button>` : ""}
+        </div>
+      </div>
+
+      <div class="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-slate-200 dark:border-slate-800">
+        <div class="flex flex-wrap gap-1.5">
+          ${[
+            { id: "all", label: "Tout afficher" },
+            { id: "start", label: "Démarrage & Raccourcis" },
+            { id: "scenario", label: "Simulateur (6 étapes)" },
+            { id: "roles", label: "Accès par rôle" },
+            { id: "faq", label: "Questions fréquentes" }
+          ].map(tab => `
+            <button data-act="guide-sec" data-sec="${tab.id}" class="px-3 py-1.5 rounded-lg text-xs font-semibold transition ${ui.guideSection === tab.id ? "bg-brand-700 text-white shadow-sm" : "bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700"}">
+              ${tab.label}
+            </button>
+          `).join("")}
+        </div>
+        <span class="text-xs text-slate-400 font-medium">${sectionsCount} rubrique(s) affichée(s)</span>
+      </div>
+    </div>
+
+    ${sectionsCount === 0 ? `
+      <div class="bg-white dark:bg-[#111921] border border-slate-200 dark:border-slate-800 rounded-2xl p-8 text-center pro-card">
+        ${ICONS.emptyState}
+        <p class="text-sm font-bold mt-3">Aucune rubrique ne correspond à « ${esc(ui.guideSearch)} »</p>
+        <button data-act="clear-guide-search" class="mt-3 inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-brand-700 text-white text-xs font-semibold">
+          ${ICONS.refresh} Afficher toutes les rubriques
+        </button>
+      </div>
+    ` : ""}
+
+    <!-- 1. Démarrage rapide & Checklist interactive -->
+    ${showQuick ? `
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+      <div class="lg:col-span-7 bg-white dark:bg-[#111921] border border-slate-200 dark:border-slate-800 rounded-2xl p-6 pro-card">
+        <h3 class="text-base font-extrabold mb-1">Actions rapides et raccourcis directs</h3>
+        <p class="text-xs text-slate-500 mb-4">Accédez immédiatement aux modules transversaux ou gérez le jeu de données local.</p>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <button data-act="guide-shortcut" data-target="dashboard" class="text-left p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 hover:border-teal-600 bg-slate-50/70 dark:bg-slate-800/40 transition flex items-center justify-between gap-2">
+            <div class="flex items-center gap-2.5">
+              <span class="w-8 h-8 rounded-lg bg-teal-600 text-white flex items-center justify-center shrink-0">${ICONS.dashboard}</span>
+              <div><div class="font-bold text-xs">Ouvrir le Dashboard</div><div class="text-[11px] text-slate-500">Indicateurs KPI et graphiques</div></div>
+            </div>
+            ${ICONS.arrowRight}
+          </button>
+
+          <button data-act="guide-shortcut" data-target="users" class="text-left p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 hover:border-teal-600 bg-slate-50/70 dark:bg-slate-800/40 transition flex items-center justify-between gap-2">
+            <div class="flex items-center gap-2.5">
+              <span class="w-8 h-8 rounded-lg bg-brand-700 text-white flex items-center justify-center shrink-0">${ICONS.userPlus}</span>
+              <div><div class="font-bold text-xs">Inscrire des personnes</div><div class="text-[11px] text-slate-500">Gérer l'annuaire (${state.users.length})</div></div>
+            </div>
+            ${ICONS.arrowRight}
+          </button>
+
+          <button data-act="seed-extra" class="text-left p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 hover:border-teal-600 bg-slate-50/70 dark:bg-slate-800/40 transition flex items-center justify-between gap-2">
+            <div class="flex items-center gap-2.5">
+              <span class="w-8 h-8 rounded-lg bg-emerald-600 text-white flex items-center justify-center shrink-0">${ICONS.plus}</span>
+              <div><div class="font-bold text-xs">Injecter 3 dossiers test</div><div class="text-[11px] text-slate-500">Ajouter des cas complets</div></div>
+            </div>
+            ${ICONS.arrowRight}
+          </button>
+
+          <button data-act="export-web" class="text-left p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 hover:border-teal-600 bg-slate-50/70 dark:bg-slate-800/40 transition flex items-center justify-between gap-2">
+            <div class="flex items-center gap-2.5">
+              <span class="w-8 h-8 rounded-lg bg-slate-800 dark:bg-slate-700 text-white flex items-center justify-center shrink-0">${ICONS.exportWeb}</span>
+              <div><div class="font-bold text-xs">Exporter la page Web</div><div class="text-[11px] text-slate-500">Télécharger le rapport HTML</div></div>
+            </div>
+            ${ICONS.download}
+          </button>
+        </div>
+      </div>
+
+      <div class="lg:col-span-5 bg-white dark:bg-[#111921] border border-slate-200 dark:border-slate-800 rounded-2xl p-6 pro-card">
+        <div class="flex items-center justify-between mb-1">
+          <h3 class="text-base font-extrabold">Checklist de prise en main</h3>
+          <span class="px-2 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300 text-xs font-bold">${completedChecks}/${checklistItems.length}</span>
+        </div>
+        <p class="text-xs text-slate-500 mb-3">Cochez les étapes au fur et à mesure de votre découverte.</p>
+        <div class="space-y-2">
+          ${checklistItems.map(it => {
+            const checked = !!ui.checklist[it.id];
+            return `
+            <button data-act="toggle-check" data-id="${it.id}" class="w-full text-left p-2.5 rounded-xl border transition flex items-start gap-2.5 text-xs ${checked ? "bg-emerald-50/70 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-800 text-slate-500 line-through" : "bg-slate-50/60 dark:bg-slate-800/40 border-slate-200 dark:border-slate-800 hover:border-teal-600"}">
+              <span class="w-4 h-4 rounded border flex items-center justify-center shrink-0 mt-0.5 ${checked ? "bg-emerald-600 border-emerald-600 text-white" : "border-slate-400"}">
+                ${checked ? ICONS.check : ""}
+              </span>
+              <span class="leading-snug font-medium">${it.label}</span>
+            </button>`;
+          }).join("")}
+        </div>
+      </div>
+    </div>` : ""}
+
+    <!-- 2. Simulateur interactif du cycle en 6 étapes -->
+    ${showScenario ? `
+    <div class="bg-white dark:bg-[#111921] border border-slate-200 dark:border-slate-800 rounded-2xl p-6 pro-card">
+      <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
+        <div>
+          <span class="text-[11px] font-bold uppercase tracking-wider text-teal-700 dark:text-teal-400">Parcours guidé en direct</span>
+          <h3 class="text-base font-extrabold">Simulateur du cycle de vie d'un stage (6 étapes actives)</h3>
+        </div>
+        <button data-act="reset-demo" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-semibold">
+          ${ICONS.refresh} Réinitialiser les données de démo
+        </button>
+      </div>
+      <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+        ${scenarioSteps.map(st => `
+          <div class="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-800/30 flex flex-col justify-between gap-3">
+            <div>
+              <div class="flex items-center justify-between gap-2 mb-2.5">
+                <span class="inline-flex items-center gap-1.5 text-xs font-extrabold text-brand-700 dark:text-emerald-400">
+                  <span class="px-2 py-0.5 rounded-md bg-brand-700 text-white">${st.num}</span>
+                  ${st.icon}
+                </span>
+                <span class="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-teal-50 dark:bg-teal-950/70 text-teal-800 dark:text-teal-300 border border-teal-200 dark:border-teal-800">${st.liveBadge}</span>
+              </div>
+              <h4 class="font-bold text-sm text-slate-900 dark:text-white">${st.title}</h4>
+              <p class="text-xs text-slate-600 dark:text-slate-400 mt-1 leading-relaxed">${st.desc}</p>
+            </div>
+            <button ${st.actionAttr} class="w-full py-2 px-3 rounded-lg bg-brand-700 hover:bg-brand-600 text-white text-xs font-semibold inline-flex items-center justify-between gap-2 transition shadow-sm">
+              <span class="truncate">${esc(st.btnLabel)}</span>
+              ${ICONS.arrowRight}
+            </button>
+          </div>
+        `).join("")}
+      </div>
+    </div>` : ""}
+
+    <!-- 3. Lanceurs rapides par rôle -->
+    ${showRoles ? `
+    <div class="bg-white dark:bg-[#111921] border border-slate-200 dark:border-slate-800 rounded-2xl p-6 pro-card">
+      <h3 class="text-base font-extrabold mb-1">Accès direct aux espaces métiers par rôle</h3>
+      <p class="text-xs text-slate-500 mb-4">Cliquez sur un rôle pour ouvrir immédiatement l'espace correspondant avec un compte actif.</p>
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        ${roleCards.map(rc => {
+          const r = ROLES[rc.roleKey];
+          return `
+          <div class="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/30 flex flex-col justify-between gap-4">
+            <div>
+              <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-bold border mb-3 ${r.badge}">
+                ${r.icon} ${rc.title}
+              </span>
+              <p class="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">${rc.desc}</p>
+            </div>
+            <button data-act="launch-role" data-role="${rc.roleKey}" class="w-full py-2 px-3 rounded-lg bg-slate-900 dark:bg-slate-700 hover:bg-brand-700 dark:hover:bg-brand-600 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition">
+              ${ICONS.play} ${rc.btnText}
+            </button>
+          </div>`;
+        }).join("")}
+      </div>
+    </div>` : ""}
+
+    <!-- 4. FAQ interactive en accordéon -->
+    ${showFaq ? `
+    <div class="bg-white dark:bg-[#111921] border border-slate-200 dark:border-slate-800 rounded-2xl p-6 pro-card">
+      <div class="flex items-center gap-2 mb-4">
+        <span class="text-teal-700 dark:text-teal-400">${ICONS.help}</span>
+        <h3 class="text-base font-extrabold">Questions fréquentes et règles de gestion</h3>
+      </div>
+      <div class="divide-y divide-slate-200 dark:divide-slate-800 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
+        ${faqItems.map((item, idx) => {
+          const isOpen = !!ui.openFaq[idx];
+          return `
+          <div class="bg-white dark:bg-[#111921]">
+            <button data-act="toggle-faq" data-idx="${idx}" class="w-full text-left px-4 py-3.5 flex items-center justify-between gap-3 hover:bg-slate-50 dark:hover:bg-slate-800/50 transition">
+              <span class="font-bold text-xs sm:text-sm text-slate-800 dark:text-slate-100">${item.q}</span>
+              <span class="text-slate-400 transition-transform duration-200 ${isOpen ? "rotate-180" : ""}">${ICONS.chevronDown}</span>
+            </button>
+            ${isOpen ? `<div class="px-4 pb-4 pt-1 text-xs sm:text-sm text-slate-600 dark:text-slate-300 bg-slate-50/60 dark:bg-slate-800/20 leading-relaxed">${item.a}</div>` : ""}
+          </div>`;
+        }).join("")}
+      </div>
+    </div>` : ""}
+  </div>`;
+}
+
+function openGuideModal() {
+  const root = document.getElementById("modal-root");
+  root.classList.remove("hidden");
+  root.classList.add("flex");
+  root.innerHTML = `
+    <div class="bg-[#f1f5f9] dark:bg-[#090f13] text-slate-900 dark:text-slate-100 max-w-5xl w-full max-h-[90vh] overflow-y-auto rounded-2xl shadow-2xl border border-slate-300 dark:border-slate-700 p-5 sm:p-6">
+      <div class="flex justify-between items-center pb-4 mb-4 border-b border-slate-200 dark:border-slate-800 sticky top-0 bg-[#f1f5f9]/95 dark:bg-[#090f13]/95 backdrop-blur-sm z-10">
+        <div class="flex items-center gap-2 font-extrabold text-base">${ICONS.book} Guide d'utilisation institutionnel — GeSS Pro</div>
+        <button data-act="close-modal" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 hover:bg-rose-600 hover:text-white hover:border-rose-600 text-xs font-semibold transition">
+          ${ICONS.close} Fermer
+        </button>
+      </div>
+      ${renderUserGuideContent()}
+    </div>
+  `;
+}
+
+/* ==================== TABLEAU DE BORD ANALYTIQUE ==================== */
+
+function renderDashboardSection() {
+  const total = state.stages.length;
+  const actifs = state.stages.filter(isStageActive).length;
+  const rapports = state.stages.filter(s => !!s.rap).length;
+  const soutCount = state.sout.length;
+  const grades = state.sout.map(getFinalGrade).filter(g => g !== null);
+  const moy = grades.length ? (grades.reduce((a, b) => a + b, 0) / grades.length).toFixed(2) : "—";
+  const admisCount = grades.filter(g => g >= 10).length;
+  const tauxReussite = grades.length ? Math.round((admisCount / grades.length) * 100) + "%" : "—";
+
+  const kpis = [
+    { label: "Total dossiers", val: total, icon: ICONS.briefcase, accent: "text-slate-900 dark:text-white" },
+    { label: "Stages actifs", val: actifs, icon: ICONS.check, accent: "text-emerald-700 dark:text-emerald-400" },
+    { label: "Rapports déposés", val: rapports, icon: ICONS.filePdf, accent: "text-teal-700 dark:text-teal-400" },
+    { label: "Soutenances", val: soutCount, icon: ICONS.calendar, accent: "text-sky-700 dark:text-sky-400" },
+    { label: "Moyenne / 20", val: moy, icon: ICONS.award, accent: "text-indigo-700 dark:text-indigo-400" },
+    { label: "Taux d'admission", val: tauxReussite, icon: ICONS.pv, accent: "text-brand-700 dark:text-emerald-400" }
+  ];
+
+  const statusDistribution = [
+    { label: "Demande soumise", count: state.stages.filter(s => getStageStatusInfo(s).code === "soumis").length, color: "bg-amber-500" },
+    { label: "Attente encadreur", count: state.stages.filter(s => getStageStatusInfo(s).code === "attente").length, color: "bg-orange-500" },
+    { label: "Stage en cours", count: state.stages.filter(s => getStageStatusInfo(s).code === "actif").length, color: "bg-emerald-500" },
+    { label: "Rapport déposé", count: state.stages.filter(s => getStageStatusInfo(s).code === "rapport").length, color: "bg-teal-600" },
+    { label: "Soutenance planifiée", count: state.stages.filter(s => getStageStatusInfo(s).code === "planifie").length, color: "bg-sky-600" },
+    { label: "Soutenance notée", count: state.stages.filter(s => getStageStatusInfo(s).code === "note").length, color: "bg-indigo-600" }
+  ];
+
+  const encadreurs = state.users.filter(u => u.role === "enc").map(t => {
+    const count = state.stages.filter(s => s.enc === t.id && s.st !== "refuse" && s.ok !== "refuse").length;
+    return { nom: t.nom, count, pct: Math.min(100, Math.round((count / CAP_ENCADREMENT) * 100)) };
+  });
+
+  const mentions = [
+    { label: "Très Bien (16 - 20)", count: grades.filter(g => g >= 16).length },
+    { label: "Bien (14 - 15.99)", count: grades.filter(g => g >= 14 && g < 16).length },
+    { label: "Assez Bien (12 - 13.99)", count: grades.filter(g => g >= 12 && g < 14).length },
+    { label: "Passable (10 - 11.99)", count: grades.filter(g => g >= 10 && g < 12).length },
+    { label: "Ajourné (< 10)", count: grades.filter(g => g < 10).length }
+  ];
+
+  const q = ui.search.toLowerCase().trim();
+  const filteredStages = state.stages.filter(s => {
+    const st = getStageStatusInfo(s);
+    if (ui.filterStatus !== "all" && st.code !== ui.filterStatus) return false;
+    if (!q) return true;
+    return `${getUser(s.etu).nom} ${s.ent} ${s.suj} ${getUser(s.enc).nom}`.toLowerCase().includes(q);
+  });
+
+  return `
+  <div class="space-y-6">
+    <!-- 6 Cartes KPI -->
+    <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+      ${kpis.map(k => `
+        <div class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-4 rounded-xl shadow-sm">
+          <div class="flex items-center justify-between text-slate-400 mb-1.5">
+            <span class="text-[11px] font-semibold uppercase tracking-wide text-slate-500">${k.label}</span>
+            ${k.icon}
+          </div>
+          <div class="text-2xl font-extrabold ${k.accent}">${k.val}</div>
+        </div>
+      `).join("")}
+    </div>
+
+    <!-- Graphiques analytiques (3 colonnes) -->
+    <div class="grid grid-cols-1 lg:grid-cols-3 gap-5">
+      <div class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 rounded-xl shadow-sm">
+        <h3 class="font-bold text-sm uppercase tracking-wide text-slate-500 mb-4">Répartition des statuts</h3>
+        <div class="space-y-3">
+          ${statusDistribution.map(st => {
+            const pct = total ? Math.round((st.count / total) * 100) : 0;
+            return `
+            <div>
+              <div class="flex justify-between text-xs font-semibold mb-1">
+                <span>${st.label}</span>
+                <span class="text-slate-500">${st.count} (${pct}%)</span>
+              </div>
+              <div class="w-full h-2 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
+                <div class="h-full ${st.color} rounded-full transition-all duration-500" style="width:${pct}%"></div>
+              </div>
+            </div>`;
+          }).join("")}
+        </div>
+      </div>
+
+      <div class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 rounded-xl shadow-sm">
+        <h3 class="font-bold text-sm uppercase tracking-wide text-slate-500 mb-4">Charge d'encadrement (max ${CAP_ENCADREMENT})</h3>
+        <div class="space-y-3">
+          ${encadreurs.map(e => `
+            <div>
+              <div class="flex justify-between text-xs font-semibold mb-1">
+                <span>${esc(e.nom)}</span>
+                <span class="${e.count >= CAP_ENCADREMENT ? "text-rose-600 font-bold" : "text-slate-500"}">${e.count} / ${CAP_ENCADREMENT}</span>
+              </div>
+              <div class="w-full h-2 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
+                <div class="h-full ${e.count >= CAP_ENCADREMENT ? "bg-rose-500" : "bg-brand-600"} rounded-full transition-all duration-500" style="width:${e.pct}%"></div>
+              </div>
+            </div>
+          `).join("") || `<p class="text-xs text-slate-500">Aucun encadreur enregistré.</p>`}
+        </div>
+      </div>
+
+      <div class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 rounded-xl shadow-sm">
+        <h3 class="font-bold text-sm uppercase tracking-wide text-slate-500 mb-4">Distribution des mentions (${grades.length})</h3>
+        <div class="space-y-3">
+          ${mentions.map(m => {
+            const pct = grades.length ? Math.round((m.count / grades.length) * 100) : 0;
+            return `
+            <div>
+              <div class="flex justify-between text-xs font-semibold mb-1">
+                <span>${m.label}</span>
+                <span class="text-slate-500">${m.count} (${pct}%)</span>
+              </div>
+              <div class="w-full h-2 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
+                <div class="h-full bg-indigo-600 rounded-full transition-all duration-500" style="width:${pct}%"></div>
+              </div>
+            </div>`;
+          }).join("")}
+        </div>
+      </div>
+    </div>
+
+    <!-- Explorateur global filtrable -->
+    <div class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 shadow-sm">
+      <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
+        <h3 class="font-extrabold text-base">Suivi général des dossiers (${filteredStages.length})</h3>
+        <div class="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+          <div class="relative w-full sm:w-64">
+            <span class="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400">${ICONS.search}</span>
+            <input type="search" id="dash-search" value="${esc(ui.search)}" placeholder="Filtrer étudiant, entreprise, sujet..." class="w-full pl-9 pr-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs focus:outline-none focus:ring-2 focus:ring-brand-500">
+          </div>
+          <select id="dash-filter" class="px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs focus:outline-none focus:ring-2 focus:ring-brand-500">
+            <option value="all" ${ui.filterStatus === "all" ? "selected" : ""}>Tous les statuts</option>
+            <option value="soumis" ${ui.filterStatus === "soumis" ? "selected" : ""}>En attente de validation</option>
+            <option value="attente" ${ui.filterStatus === "attente" ? "selected" : ""}>En attente de l'encadreur</option>
+            <option value="actif" ${ui.filterStatus === "actif" ? "selected" : ""}>Stage en cours</option>
+            <option value="rapport" ${ui.filterStatus === "rapport" ? "selected" : ""}>Rapport déposé</option>
+            <option value="planifie" ${ui.filterStatus === "planifie" ? "selected" : ""}>Soutenance planifiée</option>
+            <option value="note" ${ui.filterStatus === "note" ? "selected" : ""}>Soutenance notée</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="overflow-x-auto">
+        <table class="w-full text-sm text-left">
+          <thead class="bg-slate-50 dark:bg-slate-800/70 text-xs uppercase text-slate-500">
+            <tr>
+              <th class="p-3">Étudiant</th>
+              <th class="p-3">Entreprise et Sujet</th>
+              <th class="p-3">Encadreur</th>
+              <th class="p-3">Statut</th>
+              <th class="p-3 text-right">Note / PV</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-slate-200 dark:divide-slate-800">
+            ${filteredStages.map(s => {
+              const sout = getSoutByStage(s.id);
+              const note = sout ? getFinalGrade(sout) : null;
+              return `
+              <tr class="hover:bg-slate-50/80 dark:hover:bg-slate-800/40">
+                <td class="p-3 font-semibold">${esc(getUser(s.etu).nom)}<div class="text-xs font-normal text-slate-500">${esc(getUser(s.etu).meta)}</div></td>
+                <td class="p-3"><span class="font-medium">${esc(s.ent)}</span><div class="text-xs text-slate-500 line-clamp-1">${esc(s.suj)}</div></td>
+                <td class="p-3 text-slate-600 dark:text-slate-300">${esc(getUser(s.enc).nom)}</td>
+                <td class="p-3">${renderStatusBadge(s)}</td>
+                <td class="p-3 text-right whitespace-nowrap">
+                  ${note !== null ? `<span class="font-bold text-brand-700 dark:text-emerald-400 mr-2">${note.toFixed(2)}/20</span><button data-act="open-pv" data-id="${sout.id}" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-brand-600 text-brand-700 dark:text-emerald-400 hover:bg-brand-700 hover:text-white text-xs font-semibold transition">${ICONS.pv} PV</button>` : "—"}
+                </td>
+              </tr>`;
+            }).join("") || `<tr><td colspan="5" class="p-8 text-center text-slate-500">${ICONS.emptyState}<div class="mt-2 text-xs">Aucun dossier ne correspond aux critères sélectionnés.</div></td></tr>`}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>`;
+}
+
+/* ==================== VUES PAR RÔLE ==================== */
+
+function renderStudentView(u) {
+  const myStages = state.stages.filter(x => x.etu === u.id);
+  const s = myStages.slice(-1)[0];
+  const encs = state.users.filter(t => t.role === "enc");
+
+  const formInscriptionStage = `
+    <div class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 shadow-sm">
+      <div class="flex items-center gap-2 text-brand-700 dark:text-emerald-400 text-xs font-bold uppercase tracking-wider mb-1">
+        ${ICONS.briefcase} Convention de stage
+      </div>
+      <h3 class="text-lg font-extrabold mb-1">Soumettre une demande de stage</h3>
+      <p class="text-xs text-slate-500 mb-5">Complétez les informations relatives à votre entreprise d'accueil et à votre encadreur académique.</p>
+      <form data-form="stage-submit" class="space-y-4">
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">Entreprise d'accueil *</label>
+            <input name="ent" required placeholder="Ex: Orange Cameroun" class="w-full px-3.5 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm">
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">Encadreur académique souhaité *</label>
+            <select name="enc" required class="w-full px-3.5 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm">
+              ${encs.map(t => {
+                const n = state.stages.filter(st => st.enc === t.id && st.st !== "refuse" && st.ok !== "refuse").length;
+                return `<option value="${t.id}" ${n >= CAP_ENCADREMENT ? "disabled" : ""}>${esc(t.nom)} (${n}/${CAP_ENCADREMENT}${n >= CAP_ENCADREMENT ? " — complet" : ""})</option>`;
+              }).join("")}
+            </select>
+          </div>
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">Sujet du stage *</label>
+          <input name="suj" required placeholder="Ex: Supervision d'une infrastructure réseau sécurisée" class="w-full px-3.5 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm">
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">Date de début *</label>
+            <input type="date" name="deb" value="2026-07-01" required class="w-full px-3.5 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm">
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">Date de fin *</label>
+            <input type="date" name="fin" value="2026-09-30" required class="w-full px-3.5 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm">
+          </div>
+        </div>
+        <button type="submit" class="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-brand-700 hover:bg-brand-600 text-white font-semibold text-sm shadow-sm">
+          ${ICONS.check} Envoyer ma demande
+        </button>
+      </form>
+    </div>`;
+
+  if (!s) return formInscriptionStage;
+  if (s.st === "refuse" || s.ok === "refuse") {
+    return `<div class="p-4 rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-300 dark:border-rose-800 text-rose-800 dark:text-rose-200 text-sm mb-6 flex items-start gap-2.5">
+      ${ICONS.alert}
+      <div><strong>Demande non retenue :</strong> ${s.st === "refuse" ? "Votre demande a été refusée par l'administration." : "L'encadreur choisi n'est pas disponible."} Vous pouvez déposer une nouvelle demande ci-dessous.</div>
+    </div>` + formInscriptionStage;
+  }
+
+  const sout = getSoutByStage(s.id);
+  const note = sout ? getFinalGrade(sout) : null;
+  const steps = [
+    { label: "Demande envoyée", done: true },
+    { label: "Validée (Admin)", done: s.st === "valide" },
+    { label: "Encadreur accepté", done: s.ok === "accepte" },
+    { label: "Rapport déposé", done: !!s.rap },
+    { label: "Soutenance planifiée", done: !!sout },
+    { label: "Note publiée", done: note !== null }
+  ];
+
+  return `
+  <div class="space-y-6">
+    <div class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 shadow-sm">
+      <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+        <h3 class="text-lg font-extrabold">Mon dossier de stage</h3>
+        ${renderStatusBadge(s)}
+      </div>
+      <div class="text-base font-bold text-brand-700 dark:text-emerald-400">${esc(s.ent)}</div>
+      <p class="text-sm font-medium mt-1">${esc(s.suj)}</p>
+      <p class="text-xs text-slate-500 mt-1">Du ${formatDate(s.deb)} au ${formatDate(s.fin)} · Encadreur : <strong>${esc(getUser(s.enc).nom)}</strong></p>
+
+      <!-- Frise SVG de progression en 6 étapes -->
+      <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 mt-5">
+        ${steps.map((st, idx) => `
+          <div class="p-3 rounded-lg border text-xs font-semibold flex items-center gap-2 ${st.done ? "bg-brand-50 dark:bg-brand-800/30 border-brand-200 dark:border-brand-700 text-brand-700 dark:text-emerald-300" : "bg-slate-50 dark:bg-slate-800/50 border-slate-200 dark:border-slate-800 text-slate-400"}">
+            <span class="w-5 h-5 rounded-full flex items-center justify-center shrink-0 text-[10px] font-bold ${st.done ? "bg-brand-700 text-white" : "bg-slate-200 dark:bg-slate-700 text-slate-500"}">
+              ${st.done ? ICONS.check : idx + 1}
+            </span>
+            <span class="leading-tight">${st.label}</span>
+          </div>
+        `).join("")}
+      </div>
+    </div>
+
+    ${isStageActive(s) && !sout ? `
+    <div class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 shadow-sm">
+      <h3 class="text-base font-extrabold mb-1">Dépôt du rapport de stage (PDF)</h3>
+      <p class="text-xs text-slate-500 mb-4">Le dépôt d'un rapport au format PDF (10 Mo maximum) est requis avant la planification de votre soutenance.</p>
+      ${s.rap ? `<div class="p-3 rounded-lg bg-teal-50 dark:bg-teal-950/40 border border-teal-200 dark:border-teal-800 text-sm mb-4 flex items-center gap-2">${ICONS.filePdf}<span>Dernière version enregistrée : <strong>${esc(s.rap.nom)}</strong> (v${s.rap.v})</span></div>` : ""}
+      <div class="flex flex-wrap items-center gap-3">
+        <label class="cursor-pointer inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-brand-700 hover:bg-brand-600 text-white font-semibold text-xs shadow-sm">
+          ${ICONS.upload} Choisir un fichier PDF
+          <input type="file" id="upload-rapport" accept=".pdf" class="hidden">
+        </label>
+        <button data-act="sim-rapport" data-id="${s.id}" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-semibold">
+          ${ICONS.filePdf} Simuler le dépôt d'un rapport PDF
+        </button>
+      </div>
+    </div>` : ""}
+
+    ${sout ? `
+    <div class="bg-white dark:bg-slate-900 border border-brand-200 dark:border-brand-700 rounded-xl p-6 shadow-sm">
+      <h3 class="text-base font-extrabold mb-3">Convocation et délibération de soutenance</h3>
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 text-sm mb-4">
+        <div class="p-3 rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700"><span class="text-xs text-slate-500 block">Date et heure</span><strong>${formatDate(sout.date)} à ${sout.h}</strong></div>
+        <div class="p-3 rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700"><span class="text-xs text-slate-500 block">Salle affectée</span><strong>${esc(sout.salle)}</strong></div>
+        <div class="p-3 rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700"><span class="text-xs text-slate-500 block">Composition du jury</span><strong>${sout.jury.map(j => esc(getUser(j).nom)).join(", ")}</strong></div>
+      </div>
+      ${note !== null ? `
+        <div class="flex flex-wrap items-center justify-between gap-4 p-4 rounded-xl bg-brand-50 dark:bg-brand-800/30 border border-brand-200 dark:border-brand-700">
+          <div>
+            <span class="text-xs text-slate-500 block">Note finale délibérée</span>
+            <span class="text-2xl font-extrabold text-brand-700 dark:text-emerald-400">${note.toFixed(2)} / 20</span>
+            <span class="ml-2 px-2.5 py-0.5 rounded-full text-xs font-bold ${note >= 10 ? "bg-brand-700 text-white" : "bg-rose-600 text-white"}">${note >= 10 ? "Admis — Mention " + getMention(note) : "Ajourné"}</span>
+          </div>
+          <button data-act="open-pv" data-id="${sout.id}" class="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-brand-700 hover:bg-brand-600 text-white font-semibold text-xs shadow-sm">
+            ${ICONS.pv} Consulter le Procès-Verbal
+          </button>
+        </div>` : `<p class="text-xs text-slate-500">Les notes seront publiées dès que les trois membres du jury auront validé leur délibération.</p>`}
+    </div>` : ""}
+  </div>`;
+}
+
+function renderEncadreurView(u) {
+  const demandes = state.stages.filter(s => s.enc === u.id && s.st === "valide" && s.ok === "attente");
+  const mesEtudiants = state.stages.filter(s => s.enc === u.id && isStageActive(s));
+  const mesJurys = state.sout.filter(x => x.jury.includes(u.id));
+
+  return `
+  <div class="space-y-6">
+    <div class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 shadow-sm">
+      <h3 class="text-base font-extrabold mb-3">Demandes d'encadrement en attente (${demandes.length})</h3>
+      ${demandes.length ? `<div class="space-y-3">${demandes.map(s => `
+        <div class="p-4 rounded-lg border border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <div class="font-bold text-sm">${esc(getUser(s.etu).nom)} <span class="text-xs font-normal text-slate-500">· ${esc(s.ent)}</span></div>
+            <div class="text-xs text-slate-600 dark:text-slate-300 mt-0.5">${esc(s.suj)}</div>
+          </div>
+          <div class="flex gap-2">
+            <button data-act="enc-accept" data-id="${s.id}" class="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-brand-700 hover:bg-brand-600 text-white text-xs font-semibold">${ICONS.check} Accepter</button>
+            <button data-act="enc-refuse" data-id="${s.id}" class="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-semibold">${ICONS.close} Refuser</button>
+          </div>
+        </div>
+      `).join("")}</div>` : `<p class="text-xs text-slate-500">Aucune demande d'encadrement en attente.</p>`}
+    </div>
+
+    <div class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 shadow-sm">
+      <h3 class="text-base font-extrabold mb-3">Mes étudiants encadrés (${mesEtudiants.length}/${CAP_ENCADREMENT})</h3>
+      ${mesEtudiants.length ? `
+      <div class="overflow-x-auto">
+        <table class="w-full text-sm text-left">
+          <thead class="bg-slate-50 dark:bg-slate-800 text-xs uppercase text-slate-500">
+            <tr><th class="p-3">Étudiant</th><th class="p-3">Sujet et entreprise</th><th class="p-3">Statut</th><th class="p-3">Rapport</th></tr>
+          </thead>
+          <tbody class="divide-y divide-slate-200 dark:divide-slate-800">
+            ${mesEtudiants.map(s => `
+              <tr>
+                <td class="p-3 font-semibold">${esc(getUser(s.etu).nom)}</td>
+                <td class="p-3"><strong>${esc(s.ent)}</strong><div class="text-xs text-slate-500">${esc(s.suj)}</div></td>
+                <td class="p-3">${renderStatusBadge(s)}</td>
+                <td class="p-3 text-xs">${s.rap ? `<span class="inline-flex items-center gap-1 font-medium text-teal-700 dark:text-teal-400">${ICONS.filePdf} ${esc(s.rap.nom)}</span>` : "—"}</td>
+              </tr>
+            `).join("")}
+          </tbody>
+        </table>
+      </div>` : `<p class="text-xs text-slate-500">Aucun étudiant encadré pour le moment.</p>`}
+    </div>
+
+    <div class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 shadow-sm">
+      <h3 class="text-base font-extrabold mb-3">Mes jurys de soutenance (${mesJurys.length})</h3>
+      ${mesJurys.length ? `<div class="grid grid-cols-1 md:grid-cols-2 gap-4">${mesJurys.map(x => {
+        const s = getStage(x.stage);
+        const myNote = x.notes[u.id];
+        const f = getFinalGrade(x);
+        return `
+        <div class="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/30">
+          <div class="flex justify-between items-start gap-2">
+            <div>
+              <span class="text-xs font-bold text-brand-700 dark:text-emerald-400">${formatDate(x.date)} à ${x.h} · ${esc(x.salle)}</span>
+              <h4 class="font-bold text-sm mt-0.5">${esc(getUser(s.etu).nom)}</h4>
+              <p class="text-xs text-slate-500 line-clamp-1">${esc(s.suj)}</p>
+            </div>
+            ${f !== null ? `<button data-act="open-pv" data-id="${x.id}" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-brand-600 text-brand-700 dark:text-emerald-400 text-xs font-semibold">${ICONS.pv} PV</button>` : ""}
+          </div>
+          <div class="mt-3 pt-3 border-t border-slate-200 dark:border-slate-700">
+            <form data-form="jury-note" data-id="${x.id}" class="flex items-center gap-2">
+              <input type="number" name="note" min="0" max="20" step="0.25" required value="${myNote !== undefined ? myNote : ""}" placeholder="Note / 20" class="w-28 px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm font-bold">
+              <button type="submit" class="px-3.5 py-1.5 rounded-lg bg-brand-700 hover:bg-brand-600 text-white text-xs font-semibold">${myNote !== undefined ? "Mettre à jour" : "Enregistrer"}</button>
+            </form>
+            <div class="text-xs text-slate-500 mt-2">
+              ${f !== null ? `Note finale délibérée : <strong class="text-brand-700 dark:text-emerald-400">${f.toFixed(2)}/20</strong>` : `Notes enregistrées : ${Object.keys(x.notes).length}/${x.jury.length} membres`}
+            </div>
+          </div>
+        </div>`;
+      }).join("")}</div>` : `<p class="text-xs text-slate-500">Vous n'êtes membre d'aucun jury.</p>`}
+    </div>
+  </div>`;
+}
+
+function renderAdminView() {
+  const eligiblesSout = state.stages.filter(s => isStageActive(s) && s.rap && !getSoutByStage(s.id));
+  const encs = state.users.filter(u => u.role === "enc");
+  const etus = state.users.filter(u => u.role === "etu");
+
+  const q = ui.admSearch.toLowerCase().trim();
+  const filteredDossiers = state.stages.filter(s => {
+    const st = getStageStatusInfo(s);
+    if (ui.admFilter !== "all" && st.code !== ui.admFilter) return false;
+    if (!q) return true;
+    return `${getUser(s.etu).nom} ${s.ent} ${s.suj} ${getUser(s.enc).nom}`.toLowerCase().includes(q);
+  });
+
+  return `
+  <div class="space-y-6">
+    <!-- Dossiers de stage avec recherche et filtre -->
+    <div class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 shadow-sm">
+      <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
+        <h3 class="text-base font-extrabold">Dossiers de stage (${filteredDossiers.length}/${state.stages.length})</h3>
+        <div class="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+          <div class="relative w-full sm:w-56">
+            <span class="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400">${ICONS.search}</span>
+            <input type="search" id="adm-search" value="${esc(ui.admSearch)}" placeholder="Rechercher un dossier..." class="w-full pl-9 pr-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs">
+          </div>
+          <select id="adm-filter" class="px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs">
+            <option value="all" ${ui.admFilter === "all" ? "selected" : ""}>Tous les statuts</option>
+            <option value="soumis" ${ui.admFilter === "soumis" ? "selected" : ""}>En attente validation</option>
+            <option value="attente" ${ui.admFilter === "attente" ? "selected" : ""}>Attente encadreur</option>
+            <option value="actif" ${ui.admFilter === "actif" ? "selected" : ""}>Stage en cours</option>
+            <option value="rapport" ${ui.admFilter === "rapport" ? "selected" : ""}>Rapport déposé</option>
+            <option value="planifie" ${ui.admFilter === "planifie" ? "selected" : ""}>Soutenance planifiée</option>
+            <option value="note" ${ui.admFilter === "note" ? "selected" : ""}>Noté</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="overflow-x-auto">
+        <table class="w-full text-sm text-left">
+          <thead class="bg-slate-50 dark:bg-slate-800 text-xs uppercase text-slate-500">
+            <tr><th class="p-3">Étudiant</th><th class="p-3">Entreprise / Sujet</th><th class="p-3">Encadreur</th><th class="p-3">Statut</th><th class="p-3 text-right">Actions</th></tr>
+          </thead>
+          <tbody class="divide-y divide-slate-200 dark:divide-slate-800">
+            ${filteredDossiers.map(s => `
+              <tr>
+                <td class="p-3 font-semibold">${esc(getUser(s.etu).nom)}</td>
+                <td class="p-3"><strong>${esc(s.ent)}</strong><div class="text-xs text-slate-500">${esc(s.suj)}</div></td>
+                <td class="p-3">${esc(getUser(s.enc).nom)}</td>
+                <td class="p-3">${renderStatusBadge(s)}</td>
+                <td class="p-3 text-right space-x-1 whitespace-nowrap">
+                  ${s.st === "soumis" ? `
+                    <button data-act="adm-valide" data-id="${s.id}" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-brand-700 text-white text-xs font-semibold">${ICONS.check} Valider</button>
+                    <button data-act="adm-refuse" data-id="${s.id}" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-rose-600 text-white text-xs font-semibold">${ICONS.close} Refuser</button>
+                  ` : ""}
+                  ${isStageActive(s) && !s.rap ? `<button data-act="sim-rapport" data-id="${s.id}" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-teal-600 text-teal-700 dark:text-teal-300 text-xs font-semibold">${ICONS.filePdf} Enregistrer rapport</button>` : ""}
+                </td>
+              </tr>
+            `).join("") || `<tr><td colspan="5" class="p-6 text-center text-xs text-slate-500">Aucun dossier trouvé.</td></tr>`}
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- Planification & Inscription directe -->
+    <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+      <div class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 shadow-sm">
+        <h3 class="text-base font-extrabold mb-1">Planifier une soutenance</h3>
+        <p class="text-xs text-slate-500 mb-4">L'encadreur de l'étudiant fait partie du jury. Les conflits de salle et de jury sont détectés automatiquement.</p>
+        ${eligiblesSout.length ? `
+        <form data-form="plan-soutenance" class="space-y-3">
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">Dossier (rapport déposé) *</label>
+            <select name="stage" required class="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm">
+              ${eligiblesSout.map(s => `<option value="${s.id}">${esc(getUser(s.etu).nom)} — encadreur ${esc(getUser(s.enc).nom)}</option>`).join("")}
+            </select>
+          </div>
+          <div class="grid grid-cols-3 gap-2">
+            <div>
+              <label class="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">Date *</label>
+              <input type="date" name="date" value="2026-12-18" required class="w-full px-2.5 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs">
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">Heure *</label>
+              <select name="h" class="w-full px-2.5 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs">${HEURES.map(h => `<option>${h}</option>`).join("")}</select>
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">Salle *</label>
+              <select name="salle" class="w-full px-2.5 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs">${SALLES.map(sa => `<option>${sa}</option>`).join("")}</select>
+            </div>
+          </div>
+          <div class="grid grid-cols-2 gap-2">
+            <div>
+              <label class="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">Membre du jury 2 *</label>
+              <select name="j2" class="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs">${encs.map(t => `<option value="${t.id}">${esc(t.nom)}</option>`).join("")}</select>
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">Membre du jury 3 *</label>
+              <select name="j3" class="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs">${encs.map((t, i) => `<option value="${t.id}" ${i === 1 ? "selected" : ""}>${esc(t.nom)}</option>`).join("")}</select>
+            </div>
+          </div>
+          <button type="submit" class="w-full py-2.5 rounded-lg bg-brand-700 hover:bg-brand-600 text-white font-semibold text-xs shadow-sm inline-flex items-center justify-center gap-2">
+            ${ICONS.calendar} Planifier la soutenance
+          </button>
+        </form>` : `<div class="p-4 rounded-lg bg-slate-50 dark:bg-slate-800/50 text-xs text-slate-500">Aucun dossier prêt à être planifié (il faut un stage validé, accepté et un rapport déposé).</div>`}
+      </div>
+
+      <div class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 shadow-sm">
+        <h3 class="text-base font-extrabold mb-1">Inscription directe d'un stage</h3>
+        <p class="text-xs text-slate-500 mb-4">Enregistrer et valider immédiatement la convention de stage d'un étudiant de l'annuaire.</p>
+        <form data-form="admin-create-stage" class="space-y-3">
+          <div class="grid grid-cols-2 gap-2">
+            <div>
+              <label class="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">Étudiant *</label>
+              <select name="etu" required class="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs">
+                ${etus.map(e => `<option value="${e.id}">${esc(e.nom)}</option>`).join("")}
+              </select>
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">Encadreur *</label>
+              <select name="enc" required class="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs">
+                ${encs.map(t => `<option value="${t.id}">${esc(t.nom)}</option>`).join("")}
+              </select>
+            </div>
+          </div>
+          <div class="grid grid-cols-2 gap-2">
+            <div>
+              <label class="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">Entreprise *</label>
+              <input name="ent" required placeholder="Ex: Camtel" class="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs">
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">Sujet *</label>
+              <input name="suj" required placeholder="Ex: Architecture fibre optique" class="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs">
+            </div>
+          </div>
+          <button type="submit" class="w-full py-2.5 rounded-lg bg-slate-800 dark:bg-slate-700 hover:bg-slate-700 text-white font-semibold text-xs inline-flex items-center justify-center gap-2">
+            ${ICONS.plus} Inscrire et activer le stage
+          </button>
+        </form>
+      </div>
+    </div>
+
+    ${renderSoutenancesTable(true)}
+  </div>`;
+}
+
+function renderSoutenancesTable(isAdmin) {
+  const sorted = [...state.sout].sort((a, b) => (a.date + a.h).localeCompare(b.date + b.h));
+  return `
+  <div class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 shadow-sm">
+    <h3 class="text-base font-extrabold mb-3">Calendrier des soutenances (${sorted.length})</h3>
+    ${sorted.length ? `
+    <div class="overflow-x-auto">
+      <table class="w-full text-sm text-left">
+        <thead class="bg-slate-50 dark:bg-slate-800 text-xs uppercase text-slate-500">
+          <tr><th class="p-3">Date et heure</th><th class="p-3">Salle</th><th class="p-3">Étudiant</th><th class="p-3">Jury</th><th class="p-3">Note</th><th class="p-3 text-right">Actions</th></tr>
+        </thead>
+        <tbody class="divide-y divide-slate-200 dark:divide-slate-800">
+          ${sorted.map(x => {
+            const s = getStage(x.stage);
+            const f = getFinalGrade(x);
+            return `
+            <tr>
+              <td class="p-3"><strong>${formatDate(x.date)}</strong><div class="text-xs text-slate-500">${x.h}</div></td>
+              <td class="p-3 font-medium">${esc(x.salle)}</td>
+              <td class="p-3 font-semibold">${esc(getUser(s.etu).nom)}<div class="text-xs font-normal text-slate-500">${esc(s.suj)}</div></td>
+              <td class="p-3 text-xs space-y-0.5">${x.jury.map(j => `<div class="flex items-center gap-1"><span>${esc(getUser(j).nom)}</span>${x.notes[j] !== undefined ? `<span class="text-brand-700 dark:text-emerald-400 font-bold">(${x.notes[j]})</span>` : ""}</div>`).join("")}</td>
+              <td class="p-3 font-extrabold ${f !== null ? "text-brand-700 dark:text-emerald-400" : "text-slate-400"}">${f !== null ? f.toFixed(2) + "/20" : "—"}</td>
+              <td class="p-3 text-right space-x-1 whitespace-nowrap">
+                ${f !== null ? `<button data-act="open-pv" data-id="${x.id}" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-brand-600 text-brand-700 dark:text-emerald-400 hover:bg-brand-700 hover:text-white text-xs font-semibold transition">${ICONS.pv} PV</button>` : ""}
+                ${isAdmin ? `<button data-act="del-sout" data-id="${x.id}" title="Annuler la soutenance" class="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-rose-50 dark:bg-rose-950/50 text-rose-600 hover:bg-rose-600 hover:text-white text-xs font-semibold transition">${ICONS.close}</button>` : ""}
+              </td>
+            </tr>`;
+          }).join("")}
+        </tbody>
+      </table>
+    </div>` : `<p class="text-xs text-slate-500">Aucune soutenance planifiée.</p>`}
+  </div>`;
+}
+
+/* ==================== ANNUAIRE & EXPORTATIONS ==================== */
+
+function renderUsersManagerView() {
+  const editingUser = ui.editingUserId ? state.users.find(u => u.id === ui.editingUserId) : null;
+  const q = ui.userSearch.toLowerCase().trim();
+  const filteredUsers = state.users.filter(u => {
+    if (ui.userRoleFilter !== "all" && u.role !== ui.userRoleFilter) return false;
+    if (!q) return true;
+    return `${u.nom} ${u.meta} ${u.email || ""}`.toLowerCase().includes(q);
+  });
+
+  return `
+  <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+    <div class="lg:col-span-4 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 shadow-sm h-fit">
+      <div class="flex items-center justify-between mb-1">
+        <h3 class="text-base font-extrabold">${editingUser ? "Modifier un profil" : "Inscrire une personne"}</h3>
+        ${editingUser ? `<button data-act="cancel-edit-user" class="text-xs text-rose-600 font-semibold">Annuler</button>` : ""}
+      </div>
+      <p class="text-xs text-slate-500 mb-4">${editingUser ? "Actualisez les informations de cet utilisateur." : "Ajoutez un étudiant, un encadreur ou un membre de l'administration."}</p>
+      <form data-form="${editingUser ? "edit-user" : "add-user"}" class="space-y-3">
+        ${editingUser ? `<input type="hidden" name="id" value="${editingUser.id}">` : ""}
+        <div>
+          <label class="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">Nom complet *</label>
+          <input name="nom" required value="${editingUser ? esc(editingUser.nom) : ""}" placeholder="Ex: Dr Mireille Abena" class="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm">
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">Rôle *</label>
+          <select name="role" class="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm">
+            <option value="etu" ${editingUser?.role === "etu" ? "selected" : ""}>Étudiant</option>
+            <option value="enc" ${editingUser?.role === "enc" ? "selected" : ""}>Encadreur</option>
+            <option value="adm" ${editingUser?.role === "adm" ? "selected" : ""}>Administration</option>
+            <option value="chef" ${editingUser?.role === "chef" ? "selected" : ""}>Chef de département</option>
+          </select>
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">Matricule / Grade / Service</label>
+          <input name="meta" value="${editingUser ? esc(editingUser.meta) : ""}" placeholder="Ex: Matricule 24G055 · Réseaux" class="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm">
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">Email académique</label>
+          <input type="email" name="email" value="${editingUser ? esc(editingUser.email || "") : ""}" placeholder="Ex: abena@univ-academie.edu" class="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm">
+        </div>
+        ${!editingUser ? `
+        <label class="flex items-center gap-2 text-xs font-medium text-slate-600 dark:text-slate-300 pt-1 cursor-pointer">
+          <input type="checkbox" name="autoLogin" class="rounded border-slate-300 text-brand-600 focus:ring-brand-500">
+          Ouvrir ce profil immédiatement après création
+        </label>` : ""}
+        <button type="submit" class="w-full py-2.5 rounded-lg bg-brand-700 hover:bg-brand-600 text-white font-semibold text-xs shadow-sm inline-flex items-center justify-center gap-2">
+          ${ICONS.check} ${editingUser ? "Enregistrer les modifications" : "Enregistrer le profil"}
+        </button>
+      </form>
+    </div>
+
+    <div class="lg:col-span-8 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 shadow-sm">
+      <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
+        <h3 class="text-base font-extrabold">Annuaire des utilisateurs (${filteredUsers.length}/${state.users.length})</h3>
+        <div class="flex flex-wrap gap-2 w-full sm:w-auto">
+          <div class="relative w-full sm:w-48">
+            <span class="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400">${ICONS.search}</span>
+            <input type="search" id="user-search" value="${esc(ui.userSearch)}" placeholder="Rechercher..." class="w-full pl-9 pr-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs">
+          </div>
+          <select id="user-role-filter" class="px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs">
+            <option value="all" ${ui.userRoleFilter === "all" ? "selected" : ""}>Tous les rôles</option>
+            <option value="etu" ${ui.userRoleFilter === "etu" ? "selected" : ""}>Étudiants</option>
+            <option value="enc" ${ui.userRoleFilter === "enc" ? "selected" : ""}>Encadreurs</option>
+            <option value="adm" ${ui.userRoleFilter === "adm" ? "selected" : ""}>Administration</option>
+            <option value="chef" ${ui.userRoleFilter === "chef" ? "selected" : ""}>Chef de département</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="overflow-x-auto">
+        <table class="w-full text-sm text-left">
+          <thead class="bg-slate-50 dark:bg-slate-800 text-xs uppercase text-slate-500">
+            <tr><th class="p-3">Utilisateur</th><th class="p-3">Rôle</th><th class="p-3">Détails</th><th class="p-3 text-right">Actions</th></tr>
+          </thead>
+          <tbody class="divide-y divide-slate-200 dark:divide-slate-800">
+            ${filteredUsers.map(u => {
+              const r = ROLES[u.role] || ROLES.etu;
+              const isMe = u.id === ui.currentUserId;
+              return `
+              <tr class="hover:bg-slate-50/80 dark:hover:bg-slate-800/40">
+                <td class="p-3">
+                  <div class="font-bold">${esc(u.nom)} ${isMe ? `<span class="text-xs font-semibold text-brand-700 dark:text-emerald-400">(Session active)</span>` : ""}</div>
+                  <div class="text-xs text-slate-400">${esc(u.email || "")}</div>
+                </td>
+                <td class="p-3"><span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-xs font-semibold border ${r.badge}">${r.icon} ${r.label}</span></td>
+                <td class="p-3 text-xs text-slate-500">${esc(u.meta || "—")}</td>
+                <td class="p-3 text-right space-x-1 whitespace-nowrap">
+                  ${!isMe ? `<button data-act="login" data-id="${u.id}" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-brand-50 dark:bg-brand-800/40 text-brand-700 dark:text-emerald-300 hover:bg-brand-700 hover:text-white text-xs font-semibold transition">${ICONS.arrowRight} Ouvrir</button>` : ""}
+                  <button data-act="start-edit-user" data-id="${u.id}" title="Modifier" class="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-semibold">${ICONS.edit}</button>
+                  ${!isMe ? `<button data-act="del-user" data-id="${u.id}" title="Supprimer" class="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-rose-50 dark:bg-rose-950/50 text-rose-600 hover:bg-rose-600 hover:text-white text-xs font-semibold">${ICONS.trash}</button>` : ""}
+                </td>
+              </tr>`;
+            }).join("")}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>`;
+}
+
+function renderExportHubView() {
+  return `
+  <div class="space-y-6">
+    <div class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 shadow-sm">
+      <div class="flex flex-wrap items-center justify-between gap-4 mb-6">
+        <div>
+          <h3 class="text-lg font-extrabold">Exports Web, Tableur et Sauvegarde Locale</h3>
+          <p class="text-xs text-slate-500 mt-0.5">Générez des rapports autonomes ou gérez la sauvegarde intégrale de votre base <code>localStorage</code>.</p>
+        </div>
+        <div class="flex flex-wrap gap-2">
+          <button data-act="seed-extra" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-brand-50 dark:bg-brand-800/40 text-brand-700 dark:text-emerald-300 hover:bg-brand-700 hover:text-white text-xs font-semibold transition">
+            ${ICONS.plus} Générer 3 dossiers de test
+          </button>
+          <button data-act="reset-demo" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-300 dark:border-slate-700 hover:bg-rose-600 hover:text-white hover:border-rose-600 text-xs font-semibold transition">
+            ${ICONS.refresh} Réinitialiser la base
+          </button>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <div class="p-5 rounded-xl border border-brand-200 dark:border-brand-700 bg-brand-50/40 dark:bg-brand-800/20 flex flex-col justify-between">
+          <div>
+            <div class="w-9 h-9 rounded-lg bg-brand-700 text-white flex items-center justify-center mb-3">${ICONS.exportWeb}</div>
+            <h4 class="font-bold text-sm">Exportation Web autonome (.html)</h4>
+            <p class="text-xs text-slate-600 dark:text-slate-400 mt-1.5 leading-relaxed">Télécharge une page Web statique autonome contenant les indicateurs clés, le calendrier officiel des soutenances et la liste des stages.</p>
+          </div>
+          <button data-act="export-web" class="mt-4 w-full py-2.5 rounded-lg bg-brand-700 hover:bg-brand-600 text-white font-semibold text-xs shadow-sm inline-flex items-center justify-center gap-2">
+            ${ICONS.download} Télécharger la page Web (.html)
+          </button>
+        </div>
+
+        <div class="p-5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/30 flex flex-col justify-between">
+          <div>
+            <div class="w-9 h-9 rounded-lg bg-slate-800 dark:bg-slate-700 text-white flex items-center justify-center mb-3">${ICONS.download}</div>
+            <h4 class="font-bold text-sm">Export Tableur Excel (.csv)</h4>
+            <p class="text-xs text-slate-600 dark:text-slate-400 mt-1.5 leading-relaxed">Exporte l'ensemble des conventions, encadreurs, salles, dates de soutenance et notes finales au format CSV UTF-8 BOM.</p>
+          </div>
+          <button data-act="export-csv" class="mt-4 w-full py-2.5 rounded-lg bg-slate-800 dark:bg-slate-700 hover:bg-slate-700 text-white font-semibold text-xs inline-flex items-center justify-center gap-2">
+            ${ICONS.download} Télécharger le fichier CSV
+          </button>
+        </div>
+
+        <div class="p-5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/30 flex flex-col justify-between">
+          <div>
+            <div class="w-9 h-9 rounded-lg bg-indigo-700 text-white flex items-center justify-center mb-3">${ICONS.database}</div>
+            <h4 class="font-bold text-sm">Sauvegarde / Restauration JSON</h4>
+            <p class="text-xs text-slate-600 dark:text-slate-400 mt-1.5 leading-relaxed">Sauvegardez l'état complet du <code>localStorage</code> ou importez une archive JSON pour restaurer vos données.</p>
+          </div>
+          <div class="mt-4 space-y-2">
+            <button data-act="export-json" class="w-full py-2 rounded-lg bg-indigo-700 hover:bg-indigo-600 text-white font-semibold text-xs inline-flex items-center justify-center gap-2">
+              ${ICONS.download} Exporter sauvegarde JSON
+            </button>
+            <label class="w-full py-2 rounded-lg border border-slate-300 dark:border-slate-700 text-center text-xs font-semibold cursor-pointer hover:bg-slate-100 dark:hover:bg-slate-800 inline-flex items-center justify-center gap-2">
+              ${ICONS.upload} Restaurer depuis un JSON
+              <input type="file" id="import-json" accept=".json" class="hidden">
+            </label>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    ${renderSoutenancesTable(true)}
+  </div>`;
+}
+
+/* ==================== RENDU PRINCIPAL ==================== */
+
+function render() {
+  applyTheme();
+  const app = document.getElementById("app");
+  const currentUser = state.users.find(u => u.id === ui.currentUserId);
+
+  if (!currentUser) {
+    app.innerHTML = renderLoginScreen();
+    return;
+  }
+
+  const roleInfo = ROLES[currentUser.role] || ROLES.etu;
+  const pendingCount = currentUser.role === "adm"
+    ? state.stages.filter(s => s.st === "soumis").length
+    : currentUser.role === "enc"
+      ? state.stages.filter(s => s.enc === currentUser.id && s.st === "valide" && s.ok === "attente").length +
+        state.sout.filter(x => x.jury.includes(currentUser.id) && x.notes[currentUser.id] === undefined).length
+      : 0;
+
+  const tabs = [
+    { id: "main", label: currentUser.role === "chef" ? "Tableau de bord" : "Mon espace", icon: currentUser.role === "chef" ? ICONS.dashboard : ICONS.home, badge: pendingCount },
+    ...(currentUser.role !== "chef" ? [{ id: "dashboard", label: "Tableau de bord", icon: ICONS.dashboard, badge: state.stages.length }] : []),
+    { id: "users", label: "Annuaire & Inscriptions", icon: ICONS.users, badge: state.users.length },
+    { id: "export", label: "Exports & Sauvegarde", icon: ICONS.exportWeb, badge: 0 },
+    { id: "guide", label: "Mode d'emploi", icon: ICONS.book, badge: 0 }
+  ];
+
+  if (!tabs.some(t => t.id === ui.activeTab)) ui.activeTab = "main";
+  const activeTabObj = tabs.find(t => t.id === ui.activeTab);
+
+  let content = "";
+  if (ui.activeTab === "dashboard" || (ui.activeTab === "main" && currentUser.role === "chef")) {
+    content = renderDashboardSection() + (currentUser.role === "chef" ? `<div class="mt-6">${renderSoutenancesTable(false)}</div>` : "");
+  } else if (ui.activeTab === "users") {
+    content = renderUsersManagerView();
+  } else if (ui.activeTab === "export") {
+    content = renderExportHubView();
+  } else if (ui.activeTab === "guide") {
+    content = renderUserGuideContent();
+  } else {
+    if (currentUser.role === "etu") content = renderStudentView(currentUser);
+    else if (currentUser.role === "enc") content = renderEncadreurView(currentUser);
+    else if (currentUser.role === "adm") content = renderAdminView();
+  }
+
+  app.innerHTML = `
+  <header class="header-gradient text-white shadow-md sticky top-0 z-30 no-print">
+    <div class="max-w-6xl mx-auto px-4 py-2.5 flex flex-wrap items-center justify-between gap-2">
+      <div class="flex items-center gap-2.5">
+        <button data-act="logout" title="Retour à l'accueil" class="hover:opacity-90 transition">${ICONS.logo}</button>
+        <div>
+          <div class="flex items-center gap-2">
+            <span class="font-extrabold text-base tracking-tight">GeSS Pro</span>
+            <span class="hidden md:inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full glass-pill text-emerald-100 text-[10px] font-medium">
+              <span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>Sauvegardé ${ui.lastSaved}
+            </span>
+          </div>
+          <div class="text-[11px] text-emerald-100 truncate max-w-[200px] sm:max-w-xs">${esc(currentUser.nom)} · ${roleInfo.label}</div>
+        </div>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-1.5 sm:gap-2">
+        <!-- Sélecteur rapide de profil -->
+        <div class="relative">
+          <select id="quick-user-switcher" aria-label="Changer de profil instantanément" title="Changer de profil instantanément" class="appearance-none glass-pill hover:bg-white/20 text-white text-xs font-semibold pl-3 pr-7 py-1.5 rounded-lg focus:outline-none cursor-pointer max-w-[180px] sm:max-w-[230px]">
+            ${Object.entries(ROLES).map(([rKey, rInfo]) => `
+              <optgroup label="${rInfo.label}" class="text-slate-900 bg-white">
+                ${state.users.filter(u => u.role === rKey).map(u => `
+                  <option value="${u.id}" ${u.id === currentUser.id ? "selected" : ""} class="text-slate-900 bg-white">
+                    ${esc(u.nom)} (${rInfo.label})
+                  </option>
+                `).join("")}
+              </optgroup>
+            `).join("")}
+          </select>
+          <svg viewBox="0 0 24 24" class="w-3.5 h-3.5 pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-emerald-200" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"/></svg>
+        </div>
+
+        <button data-act="tab" data-tab="guide" class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-white text-brand-700 hover:bg-emerald-50 text-xs font-bold shadow-sm transition">
+          ${ICONS.book} <span class="hidden sm:inline">Mode d'emploi</span>
+        </button>
+        <button data-act="toggle-theme" aria-label="Changer le thème" class="inline-flex items-center justify-center p-1.5 rounded-lg glass-pill hover:bg-white/20 text-xs transition">
+          ${ui.theme === "dark" ? ICONS.sun : ICONS.moon}
+        </button>
+        <button data-act="logout" class="px-2.5 py-1.5 rounded-lg glass-pill hover:bg-white/20 text-xs font-semibold">Accueil</button>
+      </div>
+    </div>
+
+    <!-- Navigation par onglets -->
+    <div class="bg-black/20 border-t border-white/10">
+      <div class="max-w-6xl mx-auto px-4 flex gap-1 overflow-x-auto py-1.5">
+        ${tabs.map(t => `
+          <button data-act="tab" data-tab="${t.id}" class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition ${ui.activeTab === t.id ? "bg-white text-brand-700 shadow-sm" : "text-emerald-100 hover:bg-white/10"}">
+            ${t.icon}
+            <span>${t.label}</span>
+            ${t.badge > 0 ? `<span class="px-1.5 py-0.2 rounded-full text-[10px] font-bold ${ui.activeTab === t.id ? "bg-brand-700 text-white" : "bg-white/20 text-white"}">${t.badge}</span>` : ""}
+          </button>
+        `).join("")}
+      </div>
+    </div>
+  </header>
+
+  <main class="max-w-6xl mx-auto w-full px-4 py-5 flex-1">
+    <!-- Fil d'Ariane -->
+    <div class="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400 mb-4 no-print">
+      <div class="flex items-center gap-1.5">
+        <button data-act="logout" class="hover:text-brand-700 dark:hover:text-emerald-400 font-medium">Accueil</button>
+        <span>/</span>
+        <span class="inline-flex items-center gap-1 font-semibold text-slate-700 dark:text-slate-200">${roleInfo.icon} ${esc(currentUser.nom)}</span>
+        <span>/</span>
+        <span class="text-brand-700 dark:text-emerald-400 font-bold">${activeTabObj ? activeTabObj.label : ""}</span>
+      </div>
+      <div class="flex items-center gap-2">
+        <button data-act="seed-extra" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-teal-600 font-semibold transition">${ICONS.plus} Données test</button>
+        <button data-act="export-web" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-teal-600 font-semibold transition">${ICONS.exportWeb} Export Web</button>
+      </div>
+    </div>
+
+    ${ui.guideBanner ? `
+      <div class="mb-5 p-3.5 rounded-xl bg-teal-50 dark:bg-teal-950/60 border border-teal-300 dark:border-teal-800 text-teal-900 dark:text-teal-200 flex items-center justify-between gap-3 text-xs sm:text-sm pro-card">
+        <div class="flex items-center gap-2.5">
+          <span class="text-teal-700 dark:text-teal-400 shrink-0">${ICONS.play}</span>
+          <span><strong>Action guidée :</strong> ${esc(ui.guideBanner)}</span>
+        </div>
+        <div class="flex items-center gap-2 shrink-0">
+          <button data-act="tab" data-tab="guide" class="px-2.5 py-1 rounded-lg bg-teal-700 text-white text-xs font-semibold hover:bg-teal-600">Retour au guide</button>
+          <button data-act="dismiss-banner" aria-label="Fermer la bannière" class="p-1 rounded-lg hover:bg-teal-200/50 dark:hover:bg-teal-800/50">${ICONS.close}</button>
+        </div>
+      </div>
+    ` : ""}
+
+    ${ui.toast ? `<div class="mb-5 p-3.5 rounded-xl border flex items-center gap-2.5 pro-card ${ui.toast.isError ? "bg-rose-50 border-rose-300 text-rose-800 dark:bg-rose-950/70 dark:border-rose-800 dark:text-rose-200" : "bg-emerald-50 border-emerald-300 text-emerald-800 dark:bg-emerald-950/70 dark:border-emerald-800 dark:text-emerald-200"} text-sm font-medium">${ui.toast.isError ? ICONS.alert : ICONS.check}<span>${esc(ui.toast.text)}</span></div>` : ""}
+    ${content}
+  </main>
+
+  <footer class="border-t border-slate-200/80 dark:border-slate-800 py-4 px-4 text-center text-xs text-slate-500 no-print">
+    GeSS Pro — Gestion des stages et soutenances · Stockage local actif (${state.users.length} utilisateurs · ${state.stages.length} dossiers · ${state.sout.length} soutenances)
+  </footer>`;
+}
+
+/* ==================== ÉCOUTEURS D'ÉVÉNEMENTS ==================== */
+
+document.addEventListener("click", e => {
+  const btn = e.target.closest("[data-act]");
+  if (!btn) return;
+  const act = btn.dataset.act;
+  const id = btn.dataset.id;
+
+  if (act === "toggle-theme") {
+    ui.theme = ui.theme === "dark" ? "light" : "dark";
+    render();
+  } else if (act === "filter-login-role") {
+    ui.loginRoleFilter = btn.dataset.role;
+    render();
+  } else if (act === "login") {
+    ui.currentUserId = id;
+    ui.activeTab = "main";
+    ui.guideBanner = null;
+    render();
+  } else if (act === "launch-role") {
+    const r = btn.dataset.role;
+    launchGuidedAction({
+      role: r,
+      targetTab: "main",
+      bannerText: `Vous êtes connecté dans l'espace ${ROLES[r].label}.`
+    });
+  } else if (act === "guide-shortcut") {
+    const target = btn.dataset.target;
+    closeModal();
+    if (!ui.currentUserId) {
+      const user = ensureUserForRole("adm");
+      ui.currentUserId = user.id;
+    }
+    ui.activeTab = target;
+    render();
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  } else if (act === "guide-scenario") {
+    const step = btn.dataset.step;
+    if (step === "1") {
+      const etuNoStage = state.users.find(u => u.role === "etu" && !state.stages.some(s => s.etu === u.id));
+      launchGuidedAction({
+        role: "etu",
+        preferredUserId: etuNoStage ? etuNoStage.id : null,
+        bannerText: "Étape 1 : Remplissez et envoyez le formulaire de demande de stage."
+      });
+    } else if (step === "2") {
+      const sub = state.stages.find(s => s.st === "soumis");
+      launchGuidedAction({
+        role: "adm",
+        bannerText: sub
+          ? `Étape 2 : Cliquez sur « Valider » face au dossier de ${getUser(sub.etu).nom}.`
+          : "Étape 2 : Vérifiez les dossiers soumis dans le tableau de l'Administration."
+      });
+    } else if (step === "3") {
+      const wait = state.stages.find(s => s.st === "valide" && s.ok === "attente");
+      launchGuidedAction({
+        role: "enc",
+        preferredUserId: wait ? wait.enc : null,
+        bannerText: wait
+          ? `Étape 3 : Acceptez la demande d'encadrement de ${getUser(wait.etu).nom}.`
+          : "Étape 3 : Consultez vos demandes d'encadrement en attente."
+      });
+    } else if (step === "4") {
+      const actStage = state.stages.find(s => isStageActive(s) && !s.rap);
+      launchGuidedAction({
+        role: "etu",
+        preferredUserId: actStage ? actStage.etu : null,
+        bannerText: actStage
+          ? `Étape 4 : Téléversez ou simulez le dépôt du rapport PDF de ${getUser(actStage.etu).nom}.`
+          : "Étape 4 : Déposez votre rapport de stage au format PDF."
+      });
+    } else if (step === "5") {
+      const ready = state.stages.find(s => isStageActive(s) && s.rap && !getSoutByStage(s.id));
+      launchGuidedAction({
+        role: "adm",
+        bannerText: ready
+          ? `Étape 5 : Utilisez le formulaire « Planifier une soutenance » pour programmer ${getUser(ready.etu).nom}.`
+          : "Étape 5 : Sélectionnez un dossier avec rapport déposé et fixez le jury."
+      });
+    } else if (step === "6") {
+      const pend = state.sout.find(x => getFinalGrade(x) === null);
+      const nextJury = pend ? (pend.jury.find(j => pend.notes[j] === undefined) || pend.jury[0]) : null;
+      launchGuidedAction({
+        role: "enc",
+        preferredUserId: nextJury,
+        bannerText: pend
+          ? `Étape 6 : Enregistrez votre note sur 20 dans la section « Mes jurys de soutenance ».`
+          : "Étape 6 : Consultez vos jurys et éditez le Procès-Verbal officiel."
+      });
+    }
+  } else if (act === "dismiss-banner") {
+    ui.guideBanner = null;
+    render();
+  } else if (act === "toggle-faq") {
+    const idx = +btn.dataset.idx;
+    ui.openFaq[idx] = !ui.openFaq[idx];
+    if (document.getElementById("modal-root").classList.contains("flex")) openGuideModal();
+    else render();
+  } else if (act === "toggle-check") {
+    ui.checklist[id] = !ui.checklist[id];
+    localStorage.setItem("gess_checklist_v4", JSON.stringify(ui.checklist));
+    if (document.getElementById("modal-root").classList.contains("flex")) openGuideModal();
+    else render();
+  } else if (act === "clear-guide-search") {
+    ui.guideSearch = "";
+    if (document.getElementById("modal-root").classList.contains("flex")) openGuideModal();
+    else render();
+  } else if (act === "logout") {
+    ui.currentUserId = null;
+    ui.editingUserId = null;
+    ui.guideBanner = null;
+    render();
+  } else if (act === "tab") {
+    ui.activeTab = btn.dataset.tab;
+    render();
+  } else if (act === "guide-sec") {
+    ui.guideSection = btn.dataset.sec;
+    if (document.getElementById("modal-root").classList.contains("flex")) openGuideModal();
+    else render();
+  } else if (act === "open-guide-modal") {
+    openGuideModal();
+  } else if (act === "seed-extra") {
+    generateExtraTestData();
+    if (document.getElementById("modal-root").classList.contains("flex")) openGuideModal();
+  } else if (act === "reset-demo") {
+    state = getInitialSeed();
+    saveState();
+    notify("Données de démonstration réinitialisées.");
+    if (document.getElementById("modal-root").classList.contains("flex")) openGuideModal();
+  } else if (act === "enc-accept") {
+    const s = getStage(+id);
+    if (s) { s.ok = "accepte"; saveState(); notify("Encadrement accepté."); }
+  } else if (act === "enc-refuse") {
+    const s = getStage(+id);
+    if (s) { s.ok = "refuse"; saveState(); notify("Demande refusée."); }
+  } else if (act === "adm-valide") {
+    const s = getStage(+id);
+    if (s) { s.st = "valide"; saveState(); notify("Dossier validé."); }
+  } else if (act === "adm-refuse") {
+    const s = getStage(+id);
+    if (s) { s.st = "refuse"; saveState(); notify("Dossier refusé."); }
+  } else if (act === "sim-rapport") {
+    const s = getStage(+id);
+    if (s) {
+      const v = (s.rap ? s.rap.v : 0) + 1;
+      s.rap = { nom: `rapport_${s.etu}_v${v}.pdf`, v, date: new Date().toLocaleDateString("fr-FR") };
+      saveState();
+      notify(`Rapport PDF enregistré (version ${v}).`);
+    }
+  } else if (act === "del-sout") {
+    state.sout = state.sout.filter(x => x.id !== +id);
+    saveState();
+    notify("Soutenance annulée. Le dossier est de nouveau disponible pour planification.");
+  } else if (act === "start-edit-user") {
+    ui.editingUserId = id;
+    render();
+  } else if (act === "cancel-edit-user") {
+    ui.editingUserId = null;
+    render();
+  } else if (act === "del-user") {
+    const hasStages = state.stages.some(s => s.etu === id || s.enc === id);
+    if (hasStages) {
+      notify("Suppression impossible : cet utilisateur est rattaché à des dossiers de stage.", true);
+    } else {
+      state.users = state.users.filter(u => u.id !== id);
+      if (ui.editingUserId === id) ui.editingUserId = null;
+      saveState();
+      notify("Profil supprimé de l'annuaire.");
+    }
+  } else if (act === "open-pv") {
+    openPVModal(+id);
+  } else if (act === "close-modal") {
+    closeModal();
+  } else if (act === "export-web") {
+    exportWebStandalone();
+  } else if (act === "export-csv") {
+    exportCSV();
+  } else if (act === "export-json") {
+    exportJSON();
+  }
+});
+
+document.addEventListener("submit", e => {
+  e.preventDefault();
+  const form = e.target;
+  const fType = form.dataset.form;
+  const rawFd = new FormData(form);
+  const fd = Object.fromEntries(rawFd);
+
+  if (fType === "self-register" || fType === "add-user") {
+    const newId = "u_" + (state.nextId++);
+    state.users.unshift({
+      id: newId,
+      nom: fd.nom.trim(),
+      role: fd.role,
+      meta: fd.meta.trim() || ROLES[fd.role].label,
+      email: (fd.email || "").trim()
+    });
+    saveState();
+    if (rawFd.get("autoLogin") === "on") {
+      ui.currentUserId = newId;
+      ui.activeTab = "main";
+      notify(`Session ouverte pour ${fd.nom.trim()}.`);
+    } else {
+      form.reset();
+      notify(`${fd.nom.trim()} a été inscrit dans l'annuaire.`);
+    }
+  } else if (fType === "edit-user") {
+    const u = state.users.find(x => x.id === fd.id);
+    if (u) {
+      u.nom = fd.nom.trim();
+      u.role = fd.role;
+      u.meta = fd.meta.trim() || ROLES[fd.role].label;
+      u.email = (fd.email || "").trim();
+      ui.editingUserId = null;
+      saveState();
+      notify(`Profil de ${u.nom} mis à jour.`);
+    }
+  } else if (fType === "stage-submit") {
+    if (fd.fin < fd.deb) {
+      notify("La date de fin doit suivre la date de début.", true);
+      return;
+    }
+    if (state.stages.some(s => s.etu === ui.currentUserId && s.st !== "refuse" && s.ok !== "refuse")) {
+      notify("Vous avez déjà un stage actif ou en cours de traitement.", true);
+      return;
+    }
+    state.stages.push({
+      id: state.nextId++,
+      etu: ui.currentUserId,
+      ent: fd.ent.trim(),
+      suj: fd.suj.trim(),
+      deb: fd.deb,
+      fin: fd.fin,
+      enc: fd.enc,
+      st: "soumis",
+      ok: "attente",
+      rap: null
+    });
+    saveState();
+    notify("Demande envoyée. L'administration va l'examiner.");
+  } else if (fType === "admin-create-stage") {
+    state.stages.push({
+      id: state.nextId++,
+      etu: fd.etu,
+      ent: fd.ent.trim(),
+      suj: fd.suj.trim(),
+      deb: "2026-07-01",
+      fin: "2026-09-30",
+      enc: fd.enc,
+      st: "valide",
+      ok: "accepte",
+      rap: null
+    });
+    saveState();
+    notify("Stage inscrit et activé directement.");
+  } else if (fType === "plan-soutenance") {
+    const s = getStage(+fd.stage);
+    const jury = [s.enc, fd.j2, fd.j3];
+    if (new Set(jury).size < 3) {
+      notify("Le jury doit comporter trois enseignants différents (l'encadreur en fait partie).", true);
+      return;
+    }
+    const conflits = checkConflits(fd.date, fd.h, fd.salle, jury, 0);
+    if (conflits.length) {
+      notify("Conflit détecté : " + conflits.join(" ; ") + ".", true);
+      return;
+    }
+    state.sout.push({
+      id: state.nextId++,
+      stage: s.id,
+      date: fd.date,
+      h: fd.h,
+      salle: fd.salle,
+      jury,
+      notes: {}
+    });
+    saveState();
+    notify("Soutenance planifiée sans conflit.");
+  } else if (fType === "jury-note") {
+    const x = state.sout.find(a => a.id === +form.dataset.id);
+    const note = parseFloat(fd.note);
+    if (isNaN(note) || note < 0 || note > 20) {
+      notify("La note doit être comprise entre 0 et 20.", true);
+      return;
+    }
+    x.notes[ui.currentUserId] = note;
+    saveState();
+    notify("Note enregistrée.");
+  }
+});
+
+document.addEventListener("input", e => {
+  if (e.target.id === "dash-search") {
+    ui.search = e.target.value;
+    render();
+    const el = document.getElementById("dash-search");
+    if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); }
+  } else if (e.target.id === "adm-search") {
+    ui.admSearch = e.target.value;
+    render();
+    const el = document.getElementById("adm-search");
+    if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); }
+  } else if (e.target.id === "user-search") {
+    ui.userSearch = e.target.value;
+    render();
+    const el = document.getElementById("user-search");
+    if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); }
+  } else if (e.target.id === "guide-search") {
+    ui.guideSearch = e.target.value;
+    if (document.getElementById("modal-root").classList.contains("flex")) openGuideModal();
+    else render();
+    const el = document.getElementById("guide-search");
+    if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); }
+  }
+});
+
+document.addEventListener("change", e => {
+  if (e.target.id === "quick-user-switcher") {
+    ui.currentUserId = e.target.value;
+    ui.activeTab = "main";
+    render();
+  } else if (e.target.id === "dash-filter") {
+    ui.filterStatus = e.target.value;
+    render();
+  } else if (e.target.id === "adm-filter") {
+    ui.admFilter = e.target.value;
+    render();
+  } else if (e.target.id === "user-role-filter") {
+    ui.userRoleFilter = e.target.value;
+    render();
+  } else if (e.target.id === "upload-rapport") {
+    const file = e.target.files[0];
+    if (!file) return;
+    if (!/\.pdf$/i.test(file.name)) {
+      notify("Le rapport doit être un fichier PDF.", true);
+      return;
+    }
+    if (file.size > 10 * 1024 * 1024) {
+      notify("Fichier trop lourd (10 Mo maximum).", true);
+      return;
+    }
+    const s = state.stages.filter(x => x.etu === ui.currentUserId).slice(-1)[0];
+    if (s) {
+      const v = (s.rap ? s.rap.v : 0) + 1;
+      s.rap = { nom: file.name, v, date: new Date().toLocaleDateString("fr-FR") };
+      saveState();
+      notify(`Rapport déposé (version ${v}).`);
+    }
+  } else if (e.target.id === "import-json") {
+    const file = e.target.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = ev => {
+      try {
+        const imported = JSON.parse(ev.target.result);
+        if (imported && Array.isArray(imported.users) && Array.isArray(imported.stages)) {
+          state = imported;
+          saveState();
+          notify("Base de données JSON restaurée avec succès.");
+        } else {
+          notify("Structure de fichier JSON invalide.", true);
+        }
+      } catch (err) {
+        notify("Impossible de lire le fichier JSON.", true);
+      }
+    };
+    reader.readAsText(file);
+  }
+});
+
+loadState();
+render();
+</script>
+</body>
+</html>
