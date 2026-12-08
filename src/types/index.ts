@@ -49,6 +49,7 @@ export interface TutorMessage {
   text: string;
   timestamp: string;
   category?: 'methodologie' | 'plan' | 'soutenance' | 'diagnostic' | 'general';
+  engine?: 'gemini-2.5-flash' | 'local-fallback';
 }
 
 export interface AppDataState {

@@ -1,5 +1,15 @@
+import { GoogleGenAI } from '@google/genai';
 import { AppDataState, Soutenance, Stage, TutorMessage, User } from '../types';
-import { formatDateFr, getFinalGrade, getMention, getUserById } from '../utils/academic';
+import {
+  formatDateFr,
+  getFinalGrade,
+  getMention,
+  getStageStatusInfo,
+  getUserById,
+} from '../utils/academic';
+
+export const GEMINI_MODEL_ID = 'gemini-2.5-flash';
+const GEMINI_KEY_STORAGE = 'gess_pro_gemini_api_key';
 
 export interface TutorContext {
   student: User;
@@ -8,37 +18,213 @@ export interface TutorContext {
   state: AppDataState;
 }
 
+/**
+ * Récupère la clé API Gemini configurée (variable d'environnement Vite .env.local ou saisie UI locale).
+ */
+export function getConfiguredGeminiApiKey(): string {
+  const envKey = (import.meta.env.VITE_GEMINI_API_KEY as string | undefined)?.trim();
+  if (envKey) return envKey;
+  try {
+    return (localStorage.getItem(GEMINI_KEY_STORAGE) || '').trim();
+  } catch {
+    return '';
+  }
+}
+
+export function isEnvGeminiKeyActive(): boolean {
+  return Boolean((import.meta.env.VITE_GEMINI_API_KEY as string | undefined)?.trim());
+}
+
+export function setLocalGeminiApiKey(apiKey: string): void {
+  try {
+    const cleaned = apiKey.trim();
+    if (cleaned) localStorage.setItem(GEMINI_KEY_STORAGE, cleaned);
+    else localStorage.removeItem(GEMINI_KEY_STORAGE);
+  } catch {
+    // ignore storage errors
+  }
+}
+
+/**
+ * Construit le dossier académique structuré de l'étudiant transmis automatiquement à Gemini 2.5 Flash.
+ */
+export function buildStudentContextPayload(ctx: TutorContext) {
+  const { student, stage, soutenance, state } = ctx;
+  const encadreur = stage ? getUserById(state, stage.enc) : null;
+  const statusInfo = stage ? getStageStatusInfo(state, stage) : null;
+  const finalGrade = soutenance ? getFinalGrade(soutenance) : null;
+
+  return {
+    etudiant: {
+      id: student.id,
+      nomComplet: student.nom,
+      matriculeEtFiliere: student.meta,
+      emailAcademique: student.email,
+    },
+    stage: stage
+      ? {
+          idDossier: stage.id,
+          entrepriseAccueil: stage.ent,
+          ville: stage.ville || 'Non précisée',
+          encadreurProfessionnel: stage.tuteurPro || 'Non précisé',
+          sujetMemoire: stage.suj,
+          periode: `Du ${formatDateFr(stage.deb)} au ${formatDateFr(stage.fin)}`,
+          statutActuel: statusInfo?.label || stage.st,
+          etapeProgressionSur6: statusInfo?.stepIndex ?? 1,
+          directeurMemoireAcademique: encadreur
+            ? `${encadreur.nom} (${encadreur.meta})`
+            : 'Non assigné',
+          rapportPDF: stage.rap
+            ? {
+                fichier: stage.rap.nom,
+                version: `v${stage.rap.v}`,
+                dateDepot: stage.rap.date,
+                tailleKo: stage.rap.tailleKo || null,
+              }
+            : 'Aucun rapport PDF déposé pour le moment',
+        }
+      : null,
+    soutenance: soutenance
+      ? {
+          date: formatDateFr(soutenance.date),
+          creneauHoraire: soutenance.h,
+          salle: soutenance.salle,
+          membresJury: soutenance.jury.map((jid) => getUserById(state, jid).nom),
+          moyenneFinaleSur20: finalGrade !== null ? finalGrade : 'Délibération en attente',
+          mention: finalGrade !== null ? getMention(finalGrade) : 'En attente',
+          appreciationJury: soutenance.appreciation || null,
+        }
+      : null,
+  };
+}
+
+/**
+ * Construit l'instruction système complète injectée dans `gemini-2.5-flash` avec toutes les données de l'étudiant.
+ */
+export function buildGeminiSystemInstruction(ctx: TutorContext): string {
+  const payload = buildStudentContextPayload(ctx);
+
+  return `Tu es le Tuteur Académique IA officiel de la plateforme universitaire GeSS Pro (Département de Génie Informatique).
+Ton rôle est d'accompagner de manière bienveillante, rigoureuse, méthodique et ultra-personnalisée l'étudiant connecté tout au long de son stage académique, de la rédaction de son mémoire d'ingénieur/Master et de la préparation de sa soutenance devant le jury.
+
+VOICI LES INFORMATIONS OFFICIELLES EN TEMPS RÉEL DU DOSSIER DE L'ÉTUDIANT (transmises automatiquement par GeSS Pro) :
+\`\`\`json
+${JSON.stringify(payload, null, 2)}
+\`\`\`
+
+RÈGLES PÉDAGOGIQUES STRICTES :
+1. Personnalise TOUJOURS tes réponses en citant le prénom de l'étudiant, son entreprise d'accueil, son sujet exact de mémoire, son directeur de mémoire et l'étape précise où il se trouve (ex: s'il n'a pas encore déposé son PDF, aide-le sur le plan et la rédaction ; si sa soutenance est programmée, prépare-le aux questions des membres exacts de son jury).
+2. Ne rédige jamais un mémoire entier frauduleux à sa place, mais fournis des plans détaillés (norme IMRaD / Ingénierie), des problématiques scientifiques précises, des méthodologies d'état de l'art, des grilles d'auto-évaluation, des canevas d'Abstract FR/EN et des simulations réalistes de questions-réponses de jury.
+3. Structure tes réponses clairement en français académique avec des listes à puces et des titres en gras (**Titre**). Sois concret, actionnable et adapté au contexte technologique et universitaire.`;
+}
+
 export function generateWelcomeTutorMessage(ctx: TutorContext): TutorMessage {
   const { student, stage, soutenance } = ctx;
   const firstName = student.nom.split(' ')[0];
+  const hasKey = Boolean(getConfiguredGeminiApiKey());
 
   let statusAdvice = '';
   if (!stage) {
     statusAdvice =
-      "Je vois que tu n'as pas encore soumis ta convention de stage. Je peux t'aider à formuler une problématique solide et un intitulé académique percutant avant ton dépôt !";
+      "Ton profil étudiant est synchronisé, mais tu n'as pas encore soumis ta convention de stage. Je peux t'aider à formuler ton intitulé de mémoire et ta problématique avant ton dépôt !";
   } else if (!stage.rap) {
-    statusAdvice = `Tu travailles actuellement chez **${stage.ent}** sur le thème : *« ${stage.suj} »*. Ton prochain jalon clé est la rédaction et le dépôt de ton mémoire PDF. Je peux te générer un plan détaillé sur mesure ou relire ton résumé !`;
+    statusAdvice = `J'ai reçu automatiquement les paramètres de ton dossier : stage chez **${stage.ent}** sur le thème *« ${stage.suj} »*. Ton prochain jalon est le dépôt de ton mémoire PDF : travaillons sur ton plan détaillé, ton état de l'art ou ton résumé !`;
   } else if (!soutenance) {
-    statusAdvice = `Bravo, ton mémoire **${stage.rap.nom}** (v${stage.rap.v}) est bien déposé ! Pendant que la scolarité planifie ton jury, préparons ton pitch de soutenance de 15 minutes et les questions probables des examinateurs.`;
+    statusAdvice = `Ton dossier indique que ton mémoire **${stage.rap.nom}** (v${stage.rap.v}) est bien déposé ! Pendant que la scolarité planifie ton jury, préparons ton pitch oral de 15 minutes et les questions techniques probables.`;
   } else {
     const g = getFinalGrade(soutenance);
     if (g === null) {
-      statusAdvice = `Ta soutenance est programmée le **${formatDateFr(soutenance.date)} à ${soutenance.h}** (${soutenance.salle}). Entraînons-nous aux questions-réponses du jury !`;
+      statusAdvice = `J'ai bien noté ta convocation le **${formatDateFr(soutenance.date)} à ${soutenance.h}** en **${soutenance.salle}**. Entraînons-nous aux questions-réponses face à ton jury !`;
     } else {
-      statusAdvice = `Félicitations pour ta soutenance délibérée à **${g.toFixed(2)}/20 (Mention ${getMention(g)})** ! Je reste disponible pour préparer ta valorisation professionnelle (article scientifique, CV ou synthèse exécutive).`;
+      statusAdvice = `Félicitations pour ta soutenance validée à **${g.toFixed(2)}/20 (Mention ${getMention(g)})** ! Je peux t'aider à transformer ton mémoire en article scientifique ou à valoriser ce projet sur ton CV.`;
     }
   }
+
+  const engineNote = hasKey
+    ? `Propulsé en direct par l'API **Google Gemini 2.5 Flash** (\`${GEMINI_MODEL_ID}\`) avec transmission automatique de ton dossier.`
+    : `Prêt pour l'API **Google Gemini 2.5 Flash** (\`${GEMINI_MODEL_ID}\`). Configure ta clé API Gemini en haut à droite du chat (ou dans \`.env.local\`) pour activer la génération cloud en direct — en attendant, le moteur pédagogique local assure le relais.`;
 
   return {
     id: 'welcome_' + student.id,
     sender: 'ai',
     timestamp: new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }),
     category: 'general',
-    text: `Bonjour **${firstName}** ! Je suis ton **Tuteur Académique IA GeSS Pro**.\n\n${statusAdvice}\n\nUtilise les boutons d'assistance rapide ci-dessous ou pose-moi directement ta question (ex. *plan du mémoire, problématique, simulation de jury, résumé français/anglais, normes bibliographiques*).`,
+    engine: hasKey ? 'gemini-2.5-flash' : 'local-fallback',
+    text: `Bonjour **${firstName}** ! Je suis ton **Tuteur Académique IA GeSS Pro**.\n\n${statusAdvice}\n\n*${engineNote}*`,
   };
 }
 
-export function generateTutorResponse(prompt: string, ctx: TutorContext): TutorMessage {
+/**
+ * Interroge l'API officielle Google Gemini (`gemini-2.5-flash`) via `@google/genai`
+ * en injectant automatiquement tout le contexte de l'étudiant + l'historique de conversation.
+ * Bascule proprement sur l'assistant méthodologique local si aucune clé API n'est fournie.
+ */
+export async function askStudentTutorAI(
+  prompt: string,
+  ctx: TutorContext,
+  history: TutorMessage[] = []
+): Promise<TutorMessage> {
+  const apiKey = getConfiguredGeminiApiKey();
+
+  if (apiKey) {
+    try {
+      const ai = new GoogleGenAI({ apiKey });
+      const systemInstruction = buildGeminiSystemInstruction(ctx);
+
+      // Conversion de l'historique récent au format multi-tours Gemini (`user` / `model`)
+      const recentTurns = history.slice(-10).map((m) => ({
+        role: m.sender === 'user' ? ('user' as const) : ('model' as const),
+        parts: [{ text: m.text }],
+      }));
+
+      const response = await ai.models.generateContent({
+        model: GEMINI_MODEL_ID,
+        contents: [
+          ...recentTurns,
+          {
+            role: 'user',
+            parts: [{ text: prompt }],
+          },
+        ],
+        config: {
+          systemInstruction,
+          temperature: 0.65,
+          maxOutputTokens: 1600,
+        },
+      });
+
+      const replyText = response.text?.trim();
+      if (replyText) {
+        return {
+          id: 'gemini_' + Date.now(),
+          sender: 'ai',
+          text: replyText,
+          timestamp: new Date().toLocaleTimeString('fr-FR', {
+            hour: '2-digit',
+            minute: '2-digit',
+          }),
+          engine: 'gemini-2.5-flash',
+        };
+      }
+    } catch (err) {
+      const errMsg = err instanceof Error ? err.message : 'Erreur réseau ou clé API invalide';
+      const fallback = generateLocalFallbackResponse(prompt, ctx);
+      return {
+        ...fallback,
+        engine: 'local-fallback',
+        text: `**Note API Gemini 2.5 Flash :** Impossible de joindre Gemini (${errMsg}). Vérifiez votre clé API dans les paramètres du Tuteur IA. Voici néanmoins une réponse générée par le moteur académique de secours :\n\n---\n\n${fallback.text}`,
+      };
+    }
+  }
+
+  // Mode local hors-ligne si aucune clé Gemini n'est encore renseignée
+  return generateLocalFallbackResponse(prompt, ctx);
+}
+
+/**
+ * Moteur pédagogique local de secours (utilisé uniquement si aucune clé Gemini n'est configurée).
+ */
+export function generateLocalFallbackResponse(prompt: string, ctx: TutorContext): TutorMessage {
   const q = prompt.toLowerCase();
   const { student, stage, soutenance, state } = ctx;
   const sujet = stage?.suj || 'ton futur thème d’ingénierie informatique';
@@ -108,9 +294,7 @@ export function generateTutorResponse(prompt: string, ctx: TutorContext): TutorM
     answer = `Voici un **canevas prêt à adapter** (200–250 mots) pour le **Résumé / Abstract** de quatrième de couverture de ton mémoire pour **${entreprise}** :
 
 **Résumé (FR) :**
-*Ce mémoire s'inscrit dans le cadre de la modernisation des infrastructures numériques de ${entreprise}. Face aux limites observées dans le traitement actuel des opérations, ce travail porte sur « ${sujet} ». Après une étude analytique de l'existant et une revue comparative des approches de l'état de l'art, nous avons conçu et implémenté une architecture modulaire alliant sécurité, maintenabilité et haute performance. Les tests de validation menés sur des jeux de données représentatifs démontrent une amélioration significative de la réactivité opérationnelle et de la fiabilité des traitements. Mots-clés : Ingénierie logicielle, Architecture distribuée, Sécurité, Performance, ${entreprise}.*
-
-**Conseil de relecture** : Ajoute impérativement **1 ou 2 chiffres réels** issus de tes tests avant la phrase des mots-clés (ex. *réduction de 42 % du temps de traitement*).`;
+*Ce mémoire s'inscrit dans le cadre de la modernisation des infrastructures numériques de ${entreprise}. Face aux limites observées dans le traitement actuel des opérations, ce travail porte sur « ${sujet} ». Après une étude analytique de l'existant et une revue comparative des approches de l'état de l'art, nous avons conçu et implémenté une architecture modulaire alliant sécurité, maintenabilité et haute performance. Les tests de validation menés sur des jeux de données représentatifs démontrent une amélioration significative de la réactivité opérationnelle et de la fiabilité des traitements. Mots-clés : Ingénierie logicielle, Architecture distribuée, Sécurité, Performance, ${entreprise}.*`;
   } else if (
     q.includes('évalu') ||
     q.includes('evalu') ||
@@ -129,23 +313,25 @@ export function generateTutorResponse(prompt: string, ctx: TutorContext): TutorM
     const done = scoreItems.filter((i) => i.ok).length;
     const pct = Math.round((done / scoreItems.length) * 100);
 
-    answer = `**Diagnostic IA de maturité de ton dossier (${student.nom}) — Score : ${pct} % (${done}/5 jalons)**\n\n` +
+    answer =
+      `**Diagnostic IA de maturité de ton dossier (${student.nom}) — Score : ${pct} % (${done}/5 jalons)**\n\n` +
       scoreItems.map((i) => `${i.ok ? '[OK]' : '[À FAIRE]'} ${i.label}`).join('\n') +
       `\n\n**Recommandation prioritaire immédiate** : ` +
       (!stage
         ? 'Rends-toi dans « Mon espace » pour soumettre ta fiche de convention avec un sujet précis.'
         : !stage.rap
-          ? 'Finalise la mise en page PDF de ton mémoire (vérifie la numérotation, la bibliographie IEEE et la taille < 10 Mo) puis téléverse-le dans ton espace.'
-          : 'Répète ta présentation orale à voix haute avec un chronomètre de 15 minutes et prépare une vidéo de secours de ta démo.');
+          ? 'Finalise la mise en page PDF de ton mémoire puis téléverse-le dans ton espace.'
+          : 'Répète ta présentation orale à voix haute avec un chronomètre de 15 minutes.');
   } else {
-    answer = `Merci pour ta question concernant **« ${prompt} »** dans le cadre de ton dossier (*${sujet}* — **${entreprise}**).\n\nVoici mes **3 recommandations méthodologiques directes** :\n1. **Clarté et traçabilité** : Relie toujours chaque choix technique à un besoin métier concret observé chez ${entreprise} et validé avec ${encadreur}.\n2. **Preuve expérimentale** : Illustre ton argumentation par un schéma d'architecture lisible, un tableau comparatif et des métriques mesurables (temps d'exécution, couverture de tests, sécurité).\n3. **Posture d'ingénieur** : Distingue clairement l'existant, l'état de l'art et ton apport personnel.\n\nSouhaites-tu que je te génère maintenant : **le plan détaillé**, **les questions probables du jury**, ou **le modèle de résumé / abstract** ?`;
+    answer = `Merci pour ta question concernant **« ${prompt} »** dans le cadre de ton dossier (*${sujet}* — **${entreprise}**).\n\nVoici mes **3 recommandations méthodologiques directes** :\n1. **Clarté et traçabilité** : Relie toujours chaque choix technique à un besoin métier concret observé chez ${entreprise} et validé avec ${encadreur}.\n2. **Preuve expérimentale** : Illustre ton argumentation par un schéma d'architecture lisible, un tableau comparatif et des métriques mesurables.\n3. **Posture d'ingénieur** : Distingue clairement l'existant, l'état de l'art et ton apport personnel.\n\n*Astuce : Renseigne ta clé API Google Gemini (\`gemini-2.5-flash\`) via le bouton « Clé API Gemini » en haut du chat pour obtenir des réponses génératives libres illimitées sur ton sujet.*`;
   }
 
   return {
-    id: 'ai_' + Date.now(),
+    id: 'local_' + Date.now(),
     sender: 'ai',
     text: answer,
     timestamp: new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }),
     category,
+    engine: 'local-fallback',
   };
 }

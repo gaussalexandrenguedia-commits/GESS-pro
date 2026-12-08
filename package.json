@@ -10,6 +10,7 @@
     "preview": "vite preview --host 0.0.0.0 --port 3000"
   },
   "dependencies": {
+    "@google/genai": "^3.8.0",
     "@tailwindcss/vite": "^4.1.0",
     "docx": "^9.0.2",
     "file-saver": "^2.0.5",

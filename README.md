@@ -10,9 +10,10 @@
    - **Assistant « Qui êtes-vous aujourd'hui ? »** affiché automatiquement à la première ouverture pour orienter immédiatement l'étudiant, l'enseignant, la scolarité ou le chef de département vers son espace dédié.
    - **Bannière d'accompagnement en 4 étapes** propre à chaque rôle lors de l'accès à son espace.
    - **Simulateur interactif en 6 étapes** branché en direct sur les dossiers réels.
-3. **Tutorat Académique IA pour les Étudiants (`StudentAITutor`)** :
-   - Synchronisé automatiquement avec le sujet, l'entreprise, l'encadreur et l'avancement du dossier de l'étudiant.
-   - Génération de plan IMRaD/Ingénierie sur mesure, formulation de la problématique, canevas de Résumé/Abstract, diagnostic de maturité et simulation des questions pièges du jury.
+3. **Tutorat Académique IA propulsé par Google Gemini 2.5 Flash (`StudentAITutor`)** :
+   - Intégration du SDK officiel `@google/genai` configuré sur le modèle `gemini-2.5-flash`.
+   - **Transmission automatique en temps réel du dossier complet de l'étudiant** (nom, matricule, filière, entreprise, ville, tuteur professionnel, sujet exact du mémoire, directeur académique, statut sur 6 étapes, fichier PDF versionné, date/salle/membres du jury et notes) directement dans le `systemInstruction` de Gemini, avec bouton **« Voir JSON IA »** pour inspecter le payload exact transmis.
+   - Clé API configurable via `.env.local` (`VITE_GEMINI_API_KEY`) ou directement dans l'interface du Tuteur IA, avec relais méthodologique hors-ligne intégré.
 4. **Fonctionnalités d'Importation Réelle** :
    - **Import Excel (`.xlsx`, `.xls`) et CSV (`.csv`)** avec aperçu de validation avant fusion dans la base et téléchargement d'un modèle Excel pré-formaté.
    - **Dépôt réel de mémoires PDF (`.pdf`)** côté étudiant avec gestion des versions (`v1`, `v2`...) et réouverture directe.
